@@ -551,10 +551,11 @@ BW).** The gates are unchanged, and the Free Trial comes first:
 4. The cost gate of the Overnight instance (row BD), below.
 
 A backtest cannot stand in for these weeks: cTrader backtests one instance
-at a time, so it shows neither the shared limits nor the three instances
-side by side, and the backtest has no news history, while the live news
-filter ends some orders early ([`docs/backtest-howto.md`](../docs/backtest-howto.md),
-Part 5b).
+at a time (one run and one log per instance, three logs in all), so it
+shows neither the shared limits nor the three instances side by side, and
+the backtest has no news history, while the live news filter ends some
+orders early. How to run the three backtests:
+[`docs/backtest-howto.md`](../docs/backtest-howto.md), Part 5b.
 
 **Before the Overnight instance trades on the Challenge account (row BD,
 the cost gate).** The effect of this mode depends on the cost: with a spread

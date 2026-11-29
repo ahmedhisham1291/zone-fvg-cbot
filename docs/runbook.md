@@ -280,9 +280,10 @@ days: per day and instance the order or the skip reason, and whether any
 instance touched another's trade). The stop-order record (PLT-011) and the
 cost gate of the Overnight instance (row BD,
 `docs/test-records/WP43-overnight-spread.md`) apply as before. A backtest
-cannot replace these weeks: it runs one instance at a time and has no news
-history, while the live news filter ends some orders early
-(`docs/backtest-howto.md`, Part 5b).
+cannot replace these weeks: it runs one instance at a time (one run and one
+log per instance, three logs in all) and has no news history, while the
+live news filter ends some orders early (`docs/backtest-howto.md`, Part
+5b, says how to run the three).
 
 ## 6. Weekly checks (Saturday)
 
