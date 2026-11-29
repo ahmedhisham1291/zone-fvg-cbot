@@ -17,4 +17,7 @@ public enum EntryMode
 
     /// <summary>A buy of gold after the daily reopening, closed by a timed exit (spec 3.10, SIG-043): <see cref="BotParameters.Overnight"/> is set.</summary>
     Overnight,
+
+    /// <summary>A break of the highest high or the lowest low of the last days, closed by a timed exit (spec 3.11, SIG-044): <see cref="BotParameters.LevelBreak"/> is set.</summary>
+    LevelBreak,
 }

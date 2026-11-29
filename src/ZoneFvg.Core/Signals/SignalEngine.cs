@@ -47,6 +47,13 @@ namespace ZoneFvg.Core.Signals;
 /// with the latest ATR(D1) and ATR(M15). A setup becomes a <see cref="SignalKind.Overnight"/> buy
 /// signal when the engine is ready; the signal carries the ATR(H4) of the last closed H4 bar, or 0
 /// when there is none (information only: the largest stop of spec 3.6 does not apply to this kind).</para>
+/// <para>LevelBreak mode (SIG-044, spec 3.11), chosen by creating the engine with LevelBreak
+/// parameters: the intake order, the bias and the warm-up gate are the same; H4 bars are only
+/// stored, so no zone is detected; M15 bars are stored and go to a <see cref="LevelBreakTracker"/>
+/// with <see cref="LevelDirection"/>, the highest high and the lowest low of the last
+/// LevelLookbackDays closed D1 bars and the latest ATR(H4). A setup becomes a
+/// <see cref="SignalKind.LevelBreak"/> signal when the engine is ready. The bias of spec 3.1 is
+/// kept up to date but not used by this mode.</para>
 /// <para>Choch entry model of ZoneFvg mode (SIG-035 to SIG-041, spec 3.9), chosen by creating the
 /// engine with Choch parameters: D1 and H4 bars as in ZoneFvg mode; the zone book's confirmation
 /// window is ChochWindowBars. At each M15 close, after the book has applied the bar, each Touched
@@ -69,6 +76,7 @@ public sealed class SignalEngine
     private readonly BreakoutTracker? _tracker;
     private readonly SessionRangeTracker? _range;
     private readonly OvernightTracker? _night;
+    private readonly LevelBreakTracker? _level;
     private readonly ChochParameters? _choch;
 
     // SIG-028: period of the slow D1 EMA of the breakout trend filter; 0 when the filter is off or in ZoneFvg mode.
@@ -76,6 +84,10 @@ public sealed class SignalEngine
 
     // SIG-042: period of the fast D1 EMA of the SessionRange direction; 0 when it is off or in the other modes.
     private readonly int _rangeTrendFastEma;
+
+    // SIG-044: period of the fast D1 EMA of the LevelBreak direction, and the number of closed D1 bars of the levels; 0 in the other modes.
+    private readonly int _levelTrendFastEma;
+    private readonly int _levelLookbackDays;
 
     // Display only (PLT-005): written when a gap confirms a zone, never read by any decision.
     private readonly List<Fvg> _recentFvgs = new List<Fvg>();
@@ -106,7 +118,7 @@ public sealed class SignalEngine
     /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
     public SignalEngine(SignalParameters parameters, BreakoutParameters? breakout)
-        : this(parameters, breakout, null, TimeSpan.Zero, null, null)
+        : this(parameters, breakout, null, TimeSpan.Zero, null, null, null)
     {
     }
 
@@ -121,7 +133,7 @@ public sealed class SignalEngine
     /// <exception cref="ArgumentNullException"><paramref name="parameters"/> or <paramref name="sessionRange"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
     public SignalEngine(SignalParameters parameters, SessionRangeParameters sessionRange, TimeSpan fridayNoEntryUtc)
-        : this(parameters, null, sessionRange ?? throw new ArgumentNullException(nameof(sessionRange)), fridayNoEntryUtc, null, null)
+        : this(parameters, null, sessionRange ?? throw new ArgumentNullException(nameof(sessionRange)), fridayNoEntryUtc, null, null, null)
     {
     }
 
@@ -139,25 +151,46 @@ public sealed class SignalEngine
     public static SignalEngine WithOvernight(SignalParameters parameters, OvernightParameters overnight)
     {
         ArgumentNullException.ThrowIfNull(overnight);
-        return new SignalEngine(parameters, null, null, TimeSpan.Zero, null, overnight);
+        return new SignalEngine(parameters, null, null, TimeSpan.Zero, null, overnight, null);
     }
 
+    /// <summary>
+    /// Creates an engine in LevelBreak mode with no bars (SIG-020, SIG-044): not ready, Neutral
+    /// bias, no zones, with a <see cref="LevelBreakTracker"/> of these parameters,
+    /// <see cref="SignalParameters.RewardRisk"/> and the Friday cap of the order expiry. A factory
+    /// rather than a constructor, as for the Overnight mode.
+    /// </summary>
+    /// <param name="parameters">The signal parameters. They are validated first.</param>
+    /// <param name="levelBreak">The LevelBreak parameters. They are validated with BiasEmaPeriod (<see cref="LevelBreakParameters.Validate(int)"/>).</param>
+    /// <param name="fridayNoEntryUtc">FridayNoEntryUtc of the execution parameters: the latest expiry of an order whose expiry falls on a Friday (SIG-044).</param>
+    /// <returns>The engine.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="parameters"/> or <paramref name="levelBreak"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
+    public static SignalEngine WithLevelBreak(SignalParameters parameters, LevelBreakParameters levelBreak, TimeSpan fridayNoEntryUtc)
+    {
+        ArgumentNullException.ThrowIfNull(levelBreak);
+        return new SignalEngine(parameters, null, null, fridayNoEntryUtc, null, null, levelBreak);
+    }
 
-    private SignalEngine(SignalParameters parameters, BreakoutParameters? breakout, SessionRangeParameters? sessionRange, TimeSpan fridayNoEntryUtc, ChochParameters? choch, OvernightParameters? overnight)
+    private SignalEngine(SignalParameters parameters, BreakoutParameters? breakout, SessionRangeParameters? sessionRange, TimeSpan fridayNoEntryUtc, ChochParameters? choch, OvernightParameters? overnight, LevelBreakParameters? levelBreak)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         parameters.Validate();
         _parameters = parameters;
-        _bars = new BarStore(parameters, breakout, sessionRange, choch, overnight);
+        _bars = new BarStore(parameters, breakout, sessionRange, choch, overnight, levelBreak);
         _book = choch is null ? new ZoneBook(parameters) : new ZoneBook(parameters, choch.ChochWindowBars);
         _choch = choch;
         _tracker = breakout is null ? null : new BreakoutTracker(breakout, parameters.RewardRisk);
         _range = sessionRange is null ? null : new SessionRangeTracker(sessionRange, parameters.RewardRisk, fridayNoEntryUtc);
         _night = overnight is null ? null : new OvernightTracker(overnight);
+        _level = levelBreak is null ? null : new LevelBreakTracker(levelBreak, parameters.RewardRisk, fridayNoEntryUtc);
         _trendSlowEmaPeriod = breakout?.TrendSlowEmaPeriod ?? 0;
         _rangeTrendFastEma = sessionRange?.RangeTrendFastEma ?? 0;
+        _levelTrendFastEma = levelBreak?.LevelTrendFastEma ?? 0;
+        _levelLookbackDays = levelBreak?.LevelLookbackDays ?? 0;
         Bias = Bias.Neutral;
         RangeDirection = Bias.Neutral;
+        LevelDirection = Bias.Neutral;
     }
 
     /// <summary>
@@ -176,7 +209,7 @@ public sealed class SignalEngine
     public static SignalEngine WithChoch(SignalParameters parameters, ChochParameters choch)
     {
         ArgumentNullException.ThrowIfNull(choch);
-        return new SignalEngine(parameters, null, null, TimeSpan.Zero, choch, null);
+        return new SignalEngine(parameters, null, null, TimeSpan.Zero, choch, null, null);
     }
 
     /// <summary>
@@ -207,12 +240,23 @@ public sealed class SignalEngine
     internal Bias RangeDirection { get; private set; }
 
     /// <summary>
+    /// LevelBreak mode (SIG-044, spec 3.11): the direction of the trading day's setup, recomputed
+    /// at every D1 bar from the stored D1 bars with the code of <see cref="RangeDirection"/>. Long
+    /// when D1 EMA(LevelTrendFastEma) is above D1 EMA(BiasEmaPeriod) by more than
+    /// <see cref="PriceMath.DefaultTolerance"/>, Short when below by more than it, Neutral (no
+    /// setup) otherwise and while either EMA has too few D1 bars. Always Neutral in the other modes.
+    /// </summary>
+    internal Bias LevelDirection { get; private set; }
+
+    /// <summary>
     /// The bias written into the journal's <c>bias=</c> field (OPS-001, SIG-042, orchestrating
     /// session's answer of 2026-11-27 on pull request 103): <see cref="RangeDirection"/>, the side
-    /// the SessionRange setup took, in SessionRange mode with RangeTrendFastEma above 0; otherwise
-    /// <see cref="Bias"/>, so every other line is unchanged.
+    /// the SessionRange setup took, in SessionRange mode with RangeTrendFastEma above 0;
+    /// <see cref="LevelDirection"/> in LevelBreak mode, which does not read the bias of spec 3.1
+    /// (SIG-044, orchestrating session's answer of 2026-11-29); otherwise <see cref="Bias"/>, so
+    /// every other line is unchanged.
     /// </summary>
-    internal Bias JournalBias => _rangeTrendFastEma > 0 ? RangeDirection : Bias;
+    internal Bias JournalBias => _level is not null ? LevelDirection : _rangeTrendFastEma > 0 ? RangeDirection : Bias;
 
     /// <summary>
     /// Breakout mode (SIG-022, SIG-026): the tracker's reference day, null before the first D1 bar.
@@ -231,6 +275,12 @@ public sealed class SignalEngine
     /// evaluation, on a day without a setup and in the other modes.
     /// </summary>
     public OvernightSetup? NightSetup => _night?.Setup;
+
+    /// <summary>
+    /// LevelBreak mode (SIG-044): the setup of the trading day of the last M15 bar; null before the
+    /// evaluation, on a day without a setup and in the other modes.
+    /// </summary>
+    public LevelBreakSetup? LevelSetup => _level?.Setup;
 
     /// <summary>
     /// SessionRange mode (SIG-033, SIG-034): the setup that the last accepted bar made void, null
@@ -269,7 +319,8 @@ public sealed class SignalEngine
     /// Feeds one closed bar (SIG-001, SIG-004) and returns the signals it confirms, ordered by zone
     /// id, at most one per zone (SIG-018); none while the engine is not ready (SIG-020). In
     /// Breakout mode at most one signal, of kind Breakout (SIG-026); in SessionRange mode at most
-    /// one signal, of kind SessionRange (SIG-034).
+    /// one signal, of kind SessionRange (SIG-034); in LevelBreak mode at most one signal, of kind
+    /// LevelBreak (SIG-044).
     /// </summary>
     /// <remarks>
     /// Bars must arrive in strictly increasing order of the pair (close time, rank), where the close
@@ -305,8 +356,12 @@ public sealed class SignalEngine
                 Bias = BiasCalculator.Compute(_bars.Bars(TimeFrame.D1), _parameters.BiasEmaPeriod);
                 if (_range is not null && _rangeTrendFastEma > 0)
                 {
-                    IReadOnlyList<Bar> d1 = _bars.Bars(TimeFrame.D1);
-                    RangeDirection = Direction(Ema.Value(d1, d1.Count - 1, _rangeTrendFastEma), Ema.Value(d1, d1.Count - 1, _parameters.BiasEmaPeriod));
+                    RangeDirection = EmaDirection(_rangeTrendFastEma);
+                }
+
+                if (_level is not null)
+                {
+                    LevelDirection = EmaDirection(_levelTrendFastEma);
                 }
 
                 if (_tracker is not null)
@@ -316,7 +371,7 @@ public sealed class SignalEngine
 
                 return NoSignals;
             case TimeFrame.H4:
-                if (_tracker is null && _range is null && _night is null)
+                if (_tracker is null && _range is null && _night is null && _level is null)
                 {
                     OnH4Closed(bar);
                 }
@@ -331,6 +386,11 @@ public sealed class SignalEngine
                 if (_night is not null)
                 {
                     return OnNightM15Closed(_night, bar, replay);
+                }
+
+                if (_level is not null)
+                {
+                    return OnLevelM15Closed(_level, bar, replay);
                 }
 
                 if (_choch is not null)
@@ -417,6 +477,53 @@ public sealed class SignalEngine
             ExpiryUtc = setup.ExpiryUtc,
         };
         return Array.AsReadOnly(new[] { signal });
+    }
+
+    // SIG-044: the direction of the last closed D1 bar, the highest high and the lowest low of the last LevelLookbackDays
+    // closed D1 bars (none while fewer are stored; a forming D1 bar is never stored) and ATR(H4) of the last closed H4
+    // bar. The intake order (SIG-004) has made sure that this bar opens after the last M15 bar, so the tracker does not throw.
+    private IReadOnlyList<Signal> OnLevelM15Closed(LevelBreakTracker tracker, Bar bar, bool replay)
+    {
+        IReadOnlyList<Bar> d1 = _bars.Bars(TimeFrame.D1);
+        IReadOnlyList<Bar> h4 = _bars.Bars(TimeFrame.H4);
+        double? atrH4 = h4.Count == 0 ? null : Atr.Value(h4, h4.Count - 1, _parameters.AtrPeriod);
+        double? levelHigh = null;
+        double? levelLow = null;
+        if (d1.Count >= _levelLookbackDays)
+        {
+            double high = d1[d1.Count - 1].High;
+            double low = d1[d1.Count - 1].Low;
+            for (int i = d1.Count - _levelLookbackDays; i < d1.Count - 1; i++)
+            {
+                high = Math.Max(high, d1[i].High);
+                low = Math.Min(low, d1[i].Low);
+            }
+
+            levelHigh = high;
+            levelLow = low;
+        }
+
+        LevelBreakSetup? setup = tracker.OnM15Closed(bar, LevelDirection, levelHigh, levelLow, atrH4);
+        if (setup is null || !IsReady)
+        {
+            return NoSignals;
+        }
+
+        var signal = new Signal(setup.Id, setup.Side, setup.Entry, setup.Stop, setup.Target, null, setup.EvaluationCloseUtc, replay, atrH4.GetValueOrDefault())
+        {
+            Kind = SignalKind.LevelBreak,
+            Level = setup.Entry,
+            ExpiryUtc = setup.ExpiryUtc,
+        };
+        return Array.AsReadOnly(new[] { signal });
+    }
+
+    // SIG-042, SIG-044: the direction from D1 EMA(fastPeriod) against D1 EMA(BiasEmaPeriod) of the last closed D1 bar, both
+    // computed as the bias EMA of SIG-005 over the stored D1 bars. Called after a D1 bar was stored, so there is a last bar.
+    private Bias EmaDirection(int fastPeriod)
+    {
+        IReadOnlyList<Bar> d1 = _bars.Bars(TimeFrame.D1);
+        return Direction(Ema.Value(d1, d1.Count - 1, fastPeriod), Ema.Value(d1, d1.Count - 1, _parameters.BiasEmaPeriod));
     }
 
     /// <summary>

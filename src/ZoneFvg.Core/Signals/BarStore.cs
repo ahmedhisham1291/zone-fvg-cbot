@@ -89,8 +89,26 @@ public sealed class BarStore
     /// <exception cref="ArgumentException">More than one mode's parameters are set.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
     public BarStore(SignalParameters parameters, BreakoutParameters? breakout, SessionRangeParameters? sessionRange, ChochParameters? choch, OvernightParameters? overnight)
+        : this(parameters, breakout, sessionRange, choch, overnight, null)
     {
-        _warmupBars = WarmupCalculator.For(parameters, breakout, sessionRange, choch, overnight);
+    }
+
+    /// <summary>
+    /// Creates an empty store sized for the given parameters (SIG-020, SIG-044): the warm-up of
+    /// <see cref="WarmupCalculator.For(SignalParameters, BreakoutParameters, SessionRangeParameters, ChochParameters, OvernightParameters, LevelBreakParameters)"/>,
+    /// so that in LevelBreak mode the D1 buffer holds the LevelLookbackDays bars of the levels.
+    /// </summary>
+    /// <param name="parameters">The signal parameters. They are validated first.</param>
+    /// <param name="breakout">The breakout parameters, or null outside Breakout mode.</param>
+    /// <param name="sessionRange">The session range parameters, or null outside SessionRange mode.</param>
+    /// <param name="choch">The Choch parameters, or null outside the Choch model.</param>
+    /// <param name="overnight">The Overnight parameters, or null outside Overnight mode.</param>
+    /// <param name="levelBreak">The LevelBreak parameters, or null outside LevelBreak mode.</param>
+    /// <exception cref="ArgumentException">More than one mode's parameters are set.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
+    public BarStore(SignalParameters parameters, BreakoutParameters? breakout, SessionRangeParameters? sessionRange, ChochParameters? choch, OvernightParameters? overnight, LevelBreakParameters? levelBreak)
+    {
+        _warmupBars = WarmupCalculator.For(parameters, breakout, sessionRange, choch, overnight, levelBreak);
         _d1 = new RingBuffer(_warmupBars[TimeFrame.D1] + CapacityMargin);
         _h4 = new RingBuffer(_warmupBars[TimeFrame.H4] + CapacityMargin);
         _m15 = new RingBuffer(_warmupBars[TimeFrame.M15] + CapacityMargin);

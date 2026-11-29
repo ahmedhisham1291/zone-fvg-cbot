@@ -46,6 +46,11 @@ public static class ParameterHash
     /// NightTargetR and NightOrderMinutes in the same formats and with no field for the mode, as in
     /// SessionRange mode; without them nothing is appended, so no other mode's hash changes. The
     /// default is <c>c13379a6</c>.
+    /// With LevelBreak parameters (LevelBreak mode, spec 3.11, SIG-044) the text ends, after every
+    /// field above, with LevelLookbackDays, LevelTrendFastEma, LevelStartNy, LevelLastEntryNy,
+    /// LevelExitNy and LevelStopAtr in the same formats and with no field for the mode, as in
+    /// Overnight mode; without them nothing is appended, so no other mode's hash changes. The
+    /// default is <c>ddf2d4bb</c>.
     /// SessionEndUtc 24:00 (EXE-029) is written <c>1.00:00:00</c>.
     /// With a symbol profile (EXE-032, spec 7.1) an automatic MaxSpreadPips, MinStopPips or
     /// ChochMinStopPips is written in its usual place as <c>auto:</c>, the profile's value and its
@@ -60,9 +65,10 @@ public static class ParameterHash
     /// <param name="choch">Choch parameters in the Choch model, or null in the other models and modes.</param>
     /// <param name="symbolProfile">The symbol profile of the instance (EXE-032), or null.</param>
     /// <param name="overnight">Overnight parameters in Overnight mode (SIG-043), or null in the other modes.</param>
+    /// <param name="levelBreak">LevelBreak parameters in LevelBreak mode (SIG-044), or null in the other modes.</param>
     /// <returns>The canonical text.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="signal"/> or <paramref name="execution"/> is null.</exception>
-    public static string Canonical(SignalParameters signal, ExecutionParameters execution, BreakoutParameters? breakout = null, SessionRangeParameters? sessionRange = null, ChochParameters? choch = null, SymbolProfileResult? symbolProfile = null, OvernightParameters? overnight = null)
+    public static string Canonical(SignalParameters signal, ExecutionParameters execution, BreakoutParameters? breakout = null, SessionRangeParameters? sessionRange = null, ChochParameters? choch = null, SymbolProfileResult? symbolProfile = null, OvernightParameters? overnight = null, LevelBreakParameters? levelBreak = null)
     {
         ArgumentNullException.ThrowIfNull(signal);
         ArgumentNullException.ThrowIfNull(execution);
@@ -155,10 +161,21 @@ public static class ParameterHash
             Add(text, "NightOrderMinutes", overnight.NightOrderMinutes);
         }
 
+        if (levelBreak != null)
+        {
+            // SIG-044: after every existing field, and only in LevelBreak mode.
+            Add(text, "LevelLookbackDays", levelBreak.LevelLookbackDays);
+            Add(text, "LevelTrendFastEma", levelBreak.LevelTrendFastEma);
+            Add(text, "LevelStartNy", levelBreak.LevelStartNy);
+            Add(text, "LevelLastEntryNy", levelBreak.LevelLastEntryNy);
+            Add(text, "LevelExitNy", levelBreak.LevelExitNy);
+            Add(text, "LevelStopAtr", levelBreak.LevelStopAtr);
+        }
+
         return text.ToString();
     }
 
-    /// <summary>The 8-character hash of the parameters (EXE-008, EXE-018, SIG-034, SIG-042, SIG-043, REC-020).</summary>
+    /// <summary>The 8-character hash of the parameters (EXE-008, EXE-018, SIG-034, SIG-042, SIG-043, SIG-044, REC-020).</summary>
     /// <param name="signal">Signal parameters.</param>
     /// <param name="execution">Execution parameters.</param>
     /// <param name="breakout">Breakout parameters in Breakout mode, or null in the other modes.</param>
@@ -166,11 +183,12 @@ public static class ParameterHash
     /// <param name="choch">Choch parameters in the Choch model, or null in the other models and modes (REC-020).</param>
     /// <param name="symbolProfile">The symbol profile of the instance (EXE-032), or null.</param>
     /// <param name="overnight">Overnight parameters in Overnight mode (SIG-043), or null in the other modes.</param>
+    /// <param name="levelBreak">LevelBreak parameters in LevelBreak mode (SIG-044), or null in the other modes.</param>
     /// <returns>8 lowercase hex characters.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="signal"/> or <paramref name="execution"/> is null.</exception>
-    public static string Compute(SignalParameters signal, ExecutionParameters execution, BreakoutParameters? breakout = null, SessionRangeParameters? sessionRange = null, ChochParameters? choch = null, SymbolProfileResult? symbolProfile = null, OvernightParameters? overnight = null)
+    public static string Compute(SignalParameters signal, ExecutionParameters execution, BreakoutParameters? breakout = null, SessionRangeParameters? sessionRange = null, ChochParameters? choch = null, SymbolProfileResult? symbolProfile = null, OvernightParameters? overnight = null, LevelBreakParameters? levelBreak = null)
     {
-        byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(Canonical(signal, execution, breakout, sessionRange, choch, symbolProfile, overnight)));
+        byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(Canonical(signal, execution, breakout, sessionRange, choch, symbolProfile, overnight, levelBreak)));
         var hex = new StringBuilder(Length);
         for (int i = 0; i < Length / 2; i++)
         {

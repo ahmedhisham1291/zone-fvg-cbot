@@ -101,6 +101,17 @@ public sealed record BotParameters
     public OvernightParameters? Overnight { get; init; }
 
     /// <summary>
+    /// SIG-044 (spec 3.11): the LevelBreak parameters. Null (the default) leaves the mode to the
+    /// other properties; a value is LevelBreak mode, in which the signal engine, the replay of
+    /// recovery, the pre-trade filters, the timed exit (EXE-034), the parameter hash and the
+    /// instance's trade family use these parameters. <see cref="Validate"/> checks them, with
+    /// LevelTrendFastEma below BiasEmaPeriod, and refuses them together with <see cref="Breakout"/>,
+    /// <see cref="SessionRange"/>, <see cref="Overnight"/> or <see cref="Choch"/>: one mode per
+    /// instance.
+    /// </summary>
+    public LevelBreakParameters? LevelBreak { get; init; }
+
+    /// <summary>
     /// EXE-032 (spec 7.1): the symbol profile the adapter resolved at start, with the effective values
     /// of MaxSpreadPips, MinStopPips, ChochMinStopPips and MaxVolumeUnits and which were automatic.
     /// Null (the default): no profile; the start line and the parameter hash are as before.
@@ -110,12 +121,13 @@ public sealed record BotParameters
     public SymbolProfileResult? SymbolProfile { get; init; }
 
     /// <summary>
-    /// The entry mode (REC-017, SIG-034, SIG-043): <see cref="EntryMode.Breakout"/> when <see cref="Breakout"/>
+    /// The entry mode (REC-017, SIG-034, SIG-043, SIG-044): <see cref="EntryMode.Breakout"/> when <see cref="Breakout"/>
     /// is set, otherwise <see cref="EntryMode.SessionRange"/> when <see cref="SessionRange"/> is set,
     /// otherwise <see cref="EntryMode.Overnight"/> when <see cref="Overnight"/> is set, otherwise
+    /// <see cref="EntryMode.LevelBreak"/> when <see cref="LevelBreak"/> is set, otherwise
     /// <see cref="EntryMode.ZoneFvg"/>.
     /// </summary>
-    public EntryMode Mode => Breakout is not null ? EntryMode.Breakout : SessionRange is not null ? EntryMode.SessionRange : Overnight is not null ? EntryMode.Overnight : EntryMode.ZoneFvg;
+    public EntryMode Mode => Breakout is not null ? EntryMode.Breakout : SessionRange is not null ? EntryMode.SessionRange : Overnight is not null ? EntryMode.Overnight : LevelBreak is not null ? EntryMode.LevelBreak : EntryMode.ZoneFvg;
 
     /// <summary>
     /// Checks every value and throws for the first problem: the symbol must start with six letters
@@ -128,6 +140,9 @@ public sealed record BotParameters
     /// <see cref="Choch"/> is set, <see cref="Breakout"/> and <see cref="SessionRange"/> must be
     /// null and it must be valid (SIG-035). When <see cref="Overnight"/> is set it must be valid and
     /// <see cref="Breakout"/> and <see cref="SessionRange"/> must be null (SIG-043); with
+    /// <see cref="Choch"/> it is refused as for the other modes. When <see cref="LevelBreak"/> is
+    /// set it must be valid, with LevelTrendFastEma below BiasEmaPeriod, and <see cref="Breakout"/>,
+    /// <see cref="SessionRange"/> and <see cref="Overnight"/> must be null (SIG-044); with
     /// <see cref="Choch"/> it is refused as for the other modes.
     /// </summary>
     /// <param name="isBacktest">True in a backtest.</param>
@@ -161,6 +176,7 @@ public sealed record BotParameters
         ValidateBreakout();
         ValidateSessionRange();
         ValidateOvernight();
+        ValidateLevelBreak();
         ValidateChoch();
         ValidateSymbolProfile();
         MonthDay.ParseList(MarketHolidays);
@@ -229,6 +245,23 @@ public sealed record BotParameters
         Overnight.Validate();
     }
 
+    // SIG-044: one mode per instance; the LevelBreak parameters validate themselves, with BiasEmaPeriod for the fast EMA.
+    private void ValidateLevelBreak()
+    {
+        if (LevelBreak is null)
+        {
+            return;
+        }
+
+        if (Breakout is not null || SessionRange is not null || Overnight is not null)
+        {
+            string other = Breakout is not null ? "Breakout" : SessionRange is not null ? "SessionRange" : "Overnight";
+            throw new ArgumentException(other + " and LevelBreak must not both be set: one entry mode per instance (SIG-044).", nameof(LevelBreak));
+        }
+
+        LevelBreak.Validate(Signal.BiasEmaPeriod);
+    }
+
     // EXE-032: the profile's effective values are the values the core uses; the adapter passes the same doubles.
     private void ValidateSymbolProfile()
     {
@@ -265,9 +298,9 @@ public sealed record BotParameters
             return;
         }
 
-        if (Breakout is not null || SessionRange is not null || Overnight is not null)
+        if (Breakout is not null || SessionRange is not null || Overnight is not null || LevelBreak is not null)
         {
-            string mode = Breakout is not null ? "Breakout" : SessionRange is not null ? "SessionRange" : "Overnight";
+            string mode = Breakout is not null ? "Breakout" : SessionRange is not null ? "SessionRange" : Overnight is not null ? "Overnight" : "LevelBreak";
             throw new ArgumentException("EntryModel Choch needs EntryMode ZoneFvg, but EntryMode is " + mode + " (SIG-035).", nameof(Choch));
         }
 

@@ -257,12 +257,37 @@ public static class WarmupCalculator
     /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
     public static IReadOnlyDictionary<TimeFrame, int> For(SignalParameters parameters, BreakoutParameters? breakout, SessionRangeParameters? sessionRange, ChochParameters? choch, OvernightParameters? overnight)
     {
+        return For(parameters, breakout, sessionRange, choch, overnight, null);
+    }
+
+    /// <summary>
+    /// Bars needed per timeframe (SIG-020, SIG-044) as
+    /// <see cref="For(SignalParameters, BreakoutParameters, SessionRangeParameters, ChochParameters, OvernightParameters)"/>,
+    /// except that in LevelBreak mode (LevelBreak parameters set) each requirement also covers what
+    /// that mode needs: D1 at least LevelLookbackDays bars, the bars of the levels, besides the
+    /// windows of the two EMAs of the direction; H4 at least AtrPeriod + 1 bars; M15 at least one
+    /// trading day, <see cref="M15BarsPerTradingDay"/> bars. With the default parameters the result
+    /// equals <see cref="For(SignalParameters)"/>: 201 D1, 248 H4 and 1968 M15 bars.
+    /// </summary>
+    /// <param name="parameters">The signal parameters. They are validated first.</param>
+    /// <param name="breakout">The breakout parameters, or null outside Breakout mode. They are validated next.</param>
+    /// <param name="sessionRange">The session range parameters, or null outside SessionRange mode. They are validated next.</param>
+    /// <param name="choch">The Choch parameters, or null outside the Choch model. They are validated next.</param>
+    /// <param name="overnight">The Overnight parameters, or null outside Overnight mode. They are validated next.</param>
+    /// <param name="levelBreak">The LevelBreak parameters, or null outside LevelBreak mode. They are validated last, with BiasEmaPeriod (<see cref="LevelBreakParameters.Validate(int)"/>).</param>
+    /// <returns>The requirement for D1, H4 and M15 as a read-only dictionary that enumerates D1, H4, M15.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is null.</exception>
+    /// <exception cref="ArgumentException">More than one of breakout, session range, Choch, Overnight and LevelBreak parameters is set.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
+    public static IReadOnlyDictionary<TimeFrame, int> For(SignalParameters parameters, BreakoutParameters? breakout, SessionRangeParameters? sessionRange, ChochParameters? choch, OvernightParameters? overnight, LevelBreakParameters? levelBreak)
+    {
         ArgumentNullException.ThrowIfNull(parameters);
         parameters.Validate();
         breakout?.Validate();
         sessionRange?.Validate();
         choch?.Validate();
         overnight?.Validate();
+        levelBreak?.Validate(parameters.BiasEmaPeriod);
         if (breakout is not null && sessionRange is not null)
         {
             throw new ArgumentException("Breakout and session range parameters must not both be set: one entry mode per instance (SIG-034).", nameof(sessionRange));
@@ -278,6 +303,11 @@ public static class WarmupCalculator
             throw new ArgumentException("Choch parameters belong to ZoneFvg mode and must not be set together with breakout or session range parameters (SIG-035).", nameof(choch));
         }
 
+        if (levelBreak is not null && (breakout is not null || sessionRange is not null || choch is not null || overnight is not null))
+        {
+            throw new ArgumentException("LevelBreak parameters must not be set together with breakout, session range, Choch or Overnight parameters: one entry mode per instance (SIG-044).", nameof(levelBreak));
+        }
+
         int emaPeriod = Math.Max(parameters.BiasEmaPeriod, breakout?.TrendSlowEmaPeriod ?? 0);
         int d1 = (Ema.WindowMultiple * emaPeriod) + 1;
         int h4 = parameters.MaxZoneAgeBars + SwingDetector.LookbackBars + (2 * parameters.SwingStrength) + parameters.MaxImpulseBars + parameters.MaxBaseBars + parameters.AtrPeriod + 2;
@@ -286,6 +316,15 @@ public static class WarmupCalculator
         {
             // SIG-034, SIG-043: one trading day of M15 bars besides what the bias and the two ATRs need.
             d1 = Math.Max(d1, parameters.AtrPeriod + 1);
+            h4 = Math.Max(h4, parameters.AtrPeriod + 1);
+            m15 = Math.Max(m15, M15BarsPerTradingDay);
+        }
+
+        if (levelBreak is not null)
+        {
+            // SIG-044: the D1 bars of the levels besides the windows of the two EMAs (the fast one is below BiasEmaPeriod),
+            // ATR(H4), and one trading day of M15 bars.
+            d1 = Math.Max(d1, levelBreak.LevelLookbackDays);
             h4 = Math.Max(h4, parameters.AtrPeriod + 1);
             m15 = Math.Max(m15, M15BarsPerTradingDay);
         }
