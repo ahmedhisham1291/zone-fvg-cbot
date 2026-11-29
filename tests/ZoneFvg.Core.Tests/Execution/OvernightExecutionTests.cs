@@ -314,7 +314,7 @@ public class OvernightExecutionTests
         Assert.Equal(SkipReason.UnclearOutcomeNotResent, h.Events.Skips[^1].Reason);
     }
 
-    // ------------------------------------------------------------------ the instance scope (row BA)
+    // ------------------------------------------------------------------ the instance scope (row BA; three families from row BP, EXE-034)
 
     [Theory]
     [Trait("Req", "EXE-033")]
@@ -327,7 +327,7 @@ public class OvernightExecutionTests
     [InlineData(null, false)]
     public void InstanceScope_OvernightIdsBelongToTheOvernightInstanceOnly(string? label, bool overnight)
     {
-        Assert.Equal(overnight, InstanceScope.Owns(true, label));
-        Assert.Equal(!overnight, InstanceScope.Owns(false, label));
+        Assert.Equal(overnight, InstanceScope.Owns(TradeFamily.Overnight, label));
+        Assert.Equal(!overnight, InstanceScope.Owns(TradeFamily.Other, label));
     }
 }

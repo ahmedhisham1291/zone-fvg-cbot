@@ -15,7 +15,8 @@ namespace ZoneFvg.Core.Tests;
 /// at every M15 close. New York is in summer time and Prague in winter time: the Overnight order is
 /// placed at 22:15 UTC and closed at 06:45 UTC; the SessionRange order is placed at 07:00 UTC and
 /// closed at 20:30 UTC (on Friday by the Friday close at 20:00 UTC); a CE(S)T day starts at
-/// 23:00 UTC. The daily budget is 1.5% of 100,000 = 1,500.
+/// 23:00 UTC. The daily budget is 1.5% of 100,000 = 1,500, and the open-risk cap of these test
+/// parameters (RiskData.Parameters) is 1.5% of 100,000 = 1,500 too.
 /// </summary>
 /// <remarks>
 /// The script, worked out by hand:
@@ -24,8 +25,16 @@ namespace ZoneFvg.Core.Tests;
 /// closed at 06:45. RH-20260310: placed at 07:00, the Overnight core restarted at 07:15 with it
 /// pending, filled at 07:30, the Overnight core restarted at 12:00 with it open; its close is
 /// refused 16 times from 20:30 (one bar and one timer call per M15 close), so it is still open at
-/// 22:15 and ON-20260311 is skipped as SymbolBusy (the one-position check counts every bot trade of
-/// the symbol: fail closed); it closes at 22:30.</item>
+/// 22:15. From spec v0.21 (row BP, EXE-034 (d), WP46) the one-position check of the Overnight core
+/// counts only Overnight trades, so ON-20260311 is no longer skipped as SymbolBusy; it reaches the
+/// account limits, which count every family. The balance is 100,000 - 4.75 (ON-20260310: 25 ounces
+/// bought at 2650.39 and closed at the bid 2650.20) = 99,995.25. The open SessionRange position is
+/// 0.75% of that, 749.96 / 24.30 = 30 ounces, with 30 x 24.30 = 729 at risk; ON-20260311 would be
+/// 1% of 99,995.25, 999.95 / 40 = 24 ounces, with 24 x 40 = 960 at risk. The open-risk cap is
+/// checked first: 729 + 960 = 1,689 is above 1,500, so ON-20260311 is skipped as
+/// OpenRiskCapExceeded. (The daily budget, checked after it, would refuse it as well: day-start
+/// balance 100,000 minus the worst case 99,995.25 - 729 - 960 = 98,306.25 is 1,693.75, above 1,500.)
+/// The SessionRange position closes at 22:30.</item>
 /// <item>RH-20260311: placed, filled, closed at 20:30. ON-20260312: placed at 22:15 (the SessionRange
 /// core restarted at 22:20 with it pending), filled at 22:30, stopped out at 01:00 UTC on 2026-03-12
 /// at 2610.39: 1% of the balance of about 99,989 is 999.89, so 24 ounces; 24 x 40 = 960 lost in the
@@ -250,8 +259,11 @@ public class Exe033TwoInstanceScenarios
         Assert.All(_nightJournal.Lines("order").Where(l => l.Contains(" event=placement ", StringComparison.Ordinal)), line => Assert.Contains("|ON-", line, StringComparison.Ordinal));
         Assert.All(_rangeJournal.Lines("order").Where(l => l.Contains(" event=placement ", StringComparison.Ordinal)), line => Assert.Contains("|RH-", line, StringComparison.Ordinal));
 
-        // Fail closed on the overlap, and one daily budget for the account.
-        Assert.Contains(_nightJournal.Lines("signal"), l => l.Contains(" zone=ON-20260311 ", StringComparison.Ordinal) && l.Contains(" skip=SymbolBusy", StringComparison.Ordinal));
+        // The overlap is no longer SymbolBusy (row BP): the account's open-risk cap, which counts both families, refuses it.
+        // One daily budget for the account.
+        Assert.Contains(_nightJournal.Lines("signal"), l => l.Contains(" zone=ON-20260311 ", StringComparison.Ordinal) && l.Contains(" skip=OpenRiskCapExceeded", StringComparison.Ordinal));
+        Assert.Contains(_nightJournal.Lines("skip"), l => l.Contains(" zone=ON-20260311 reason=OpenRiskCapExceeded measured=1689.0000 limit=1500.0000 ", StringComparison.Ordinal));
+        Assert.DoesNotContain(_nightJournal.Lines("signal").Concat(_rangeJournal.Lines("signal")), l => l.Contains(" skip=SymbolBusy", StringComparison.Ordinal));
         Assert.Contains(_rangeJournal.Lines("signal"), l => l.Contains(" zone=RH-20260312 ", StringComparison.Ordinal) && l.Contains(" skip=DailyBudgetExceeded", StringComparison.Ordinal));
         Assert.Contains(_nightJournal.Lines("signal"), l => l.Contains(" zone=ON-20260313 ", StringComparison.Ordinal) && l.Contains(" skip=DailyBudgetExceeded", StringComparison.Ordinal));
         Assert.Contains(_rangeJournal.Lines("skip"), l => l.Contains(" zone=RH-20260312 reason=DailyBudgetExceeded ", StringComparison.Ordinal) && l.Contains(" limit=1500.0000 ", StringComparison.Ordinal));

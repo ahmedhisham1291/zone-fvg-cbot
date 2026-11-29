@@ -13,7 +13,7 @@ namespace ZoneFvg.Core.Execution;
 
 /// <summary>
 /// Decides whether a signal becomes an order (EXE-001 to EXE-008, EXE-011, EXE-014, EXE-015,
-/// EXE-019, NWS-008, NWS-009, NWS-014, RSK-001 to RSK-006, RSK-013, RSK-016, RSK-017, RSK-019, RSK-020). Reads the
+/// EXE-019, EXE-034, NWS-008, NWS-009, NWS-014, RSK-001 to RSK-006, RSK-013, RSK-016, RSK-017, RSK-019, RSK-020, RSK-022). Reads the
 /// broker port at every call and keeps nothing between calls; its fields are the validated
 /// parameters and the ports.
 /// </summary>
@@ -54,6 +54,18 @@ namespace ZoneFvg.Core.Execution;
 /// before rounding, so the stop stays NightStopAtr x ATR(D1) below the order's entry. EXE-005 and
 /// EXE-006 are not run; the spread check of EXE-002 and the smallest stop of EXE-003 (MinStopPips) apply,
 /// the largest stop (MaxStopAtr x ATR(H4)) does not (answer 1 on pull request 109).</para>
+/// <para>A signal of kind LevelBreak (EXE-034 (a), spec 3.11): it must have no gap, a level and a UTC
+/// expiry; the news checks are those of a session range signal (no bar of its own is checked); it is
+/// placed as a stop order with the signal's expiry, shortened by a news window, with the spread on a
+/// buy's entry and on a sell's stop and the entry reached check of a stop order, all as for a session
+/// range signal. EXE-005 and EXE-006 are not run; the smallest stop of EXE-003 (MinStopPips) and the
+/// cost check apply, the largest stop (MaxStopAtr x ATR(H4)) does not, because the stop is the mode's
+/// own LevelStopAtr x ATR(H4) plus the spread.</para>
+/// <para>One trade slot for each instance (EXE-034 (d), spec 5.1, row BP): created with a trade family,
+/// the check "no bot position or pending order on the symbol" counts only the trades of that family
+/// (<see cref="InstanceScope"/>), and the planned trade names the family's labels for the entry count
+/// per symbol and day (RSK-022). Created without one (the default), every bot trade of the symbol
+/// counts for both, as before. Every other account limit counts every bot trade in both cases.</para>
 /// <para>Every skip is passed to <see cref="IExecutionEvents.Skipped"/> once, with one reason and
 /// its measured values (EXE-014); a sanity-cap skip (RSK-002) also raises one alert.</para>
 /// </remarks>
@@ -82,6 +94,9 @@ public sealed class PreTradeFilters
     // EXE-027, EXE-028: the Choch parameters in the Choch model, null otherwise (a Choch signal is then invalid).
     private readonly ChochParameters? _choch;
 
+    // EXE-034 (d), RSK-022: the family of the instance, or null when none was given (every bot trade of the symbol counts).
+    private readonly TradeFamily? _family;
+
     /// <summary>Creates the filters. All parameter sets are validated here (EXE-002 to EXE-006, EXE-015).</summary>
     /// <param name="parameters">Execution parameters.</param>
     /// <param name="signalParameters">Signal parameters; used for the parameter hash (EXE-008) and, with SizingPlan Recovery, for RewardRisk (RSK-016).</param>
@@ -108,9 +123,16 @@ public sealed class PreTradeFilters
     /// </param>
     /// <param name="symbolProfile">The symbol profile (EXE-032), or null (the default); used only for the parameter hash.</param>
     /// <param name="overnight">Overnight parameters in Overnight mode (SIG-043), or null (the default); used only for the parameter hash.</param>
+    /// <param name="levelBreak">LevelBreak parameters in LevelBreak mode (SIG-044), or null (the default); used only for the parameter hash.</param>
+    /// <param name="family">
+    /// The trade family of the instance (EXE-034 (c)), or null (the default) for none. With a family
+    /// the symbol counts as busy only for a bot position or pending order of that family (EXE-034 (d)),
+    /// and "entries per symbol per day" counts only that family (RSK-022); with null every bot trade
+    /// of the symbol counts for both, as before. The bot core always gives the family of its mode.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
-    public PreTradeFilters(ExecutionParameters parameters, SignalParameters signalParameters, RiskParameters riskParameters, IBroker broker, NewsService news, IExecutionEvents events, bool dailyBudgetRecordOnly = false, BreakoutParameters? breakout = null, SessionRangeParameters? sessionRange = null, ChochParameters? choch = null, SymbolProfileResult? symbolProfile = null, OvernightParameters? overnight = null)
+    /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range, or the family is not a defined one.</exception>
+    public PreTradeFilters(ExecutionParameters parameters, SignalParameters signalParameters, RiskParameters riskParameters, IBroker broker, NewsService news, IExecutionEvents events, bool dailyBudgetRecordOnly = false, BreakoutParameters? breakout = null, SessionRangeParameters? sessionRange = null, ChochParameters? choch = null, SymbolProfileResult? symbolProfile = null, OvernightParameters? overnight = null, LevelBreakParameters? levelBreak = null, TradeFamily? family = null)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(signalParameters);
@@ -129,8 +151,9 @@ public sealed class PreTradeFilters
         _events = events ?? throw new ArgumentNullException(nameof(events));
         choch?.Validate();
         _choch = choch;
-        _parameterHash = ParameterHash.Compute(signalParameters, parameters, breakout, sessionRange, choch, symbolProfile, overnight);
+        _parameterHash = ParameterHash.Compute(signalParameters, parameters, breakout, sessionRange, choch, symbolProfile, overnight, levelBreak);
         _dailyBudgetRecordOnly = dailyBudgetRecordOnly;
+        _family = family.HasValue ? InstanceScope.Defined(family.Value, nameof(family)) : null;
     }
 
     /// <summary>The parameter hash written into every comment (EXE-008).</summary>
@@ -234,7 +257,8 @@ public sealed class PreTradeFilters
             return s.Fvg == null && s.Level.HasValue && IsPrice(s.Level.Value);
         }
 
-        if (s.Kind == SignalKind.SessionRange)
+        // EXE-034 (a): a LevelBreak signal has the same shape as a session range signal.
+        if (s.Kind == SignalKind.SessionRange || s.Kind == SignalKind.LevelBreak)
         {
             return s.Fvg == null && s.Level.HasValue && IsPrice(s.Level.Value) && s.ExpiryUtc.HasValue && s.ExpiryUtc.Value.Kind == DateTimeKind.Utc;
         }
@@ -271,16 +295,21 @@ public sealed class PreTradeFilters
         return c.Signal.Kind == SignalKind.Overnight;
     }
 
-    // EXE-024, EXE-033: the kinds with their own expiry and the news checks of every order only.
-    private static bool HasOwnExpiry(Candidate c)
+    private static bool IsLevel(Candidate c)
     {
-        return IsRange(c) || IsNight(c);
+        return c.Signal.Kind == SignalKind.LevelBreak;
     }
 
-    // EXE-018, EXE-024, EXE-033: the kinds placed as a stop order, with the spread on a buy's entry and the entry-reached check.
+    // EXE-024, EXE-033, EXE-034: the kinds with their own expiry and the news checks of every order only.
+    private static bool HasOwnExpiry(Candidate c)
+    {
+        return IsRange(c) || IsNight(c) || IsLevel(c);
+    }
+
+    // EXE-018, EXE-024, EXE-033, EXE-034: the kinds placed as a stop order, with the spread on a buy's entry and the entry-reached check.
     private static bool IsStopEntry(Candidate c)
     {
-        return IsBreakout(c) || IsRange(c) || IsNight(c);
+        return IsBreakout(c) || IsRange(c) || IsNight(c) || IsLevel(c);
     }
 
     private static SkipRecord? CheckFreshness(Candidate c)
@@ -355,7 +384,8 @@ public sealed class PreTradeFilters
             return c.Skip(SkipReason.MarketClosed, 0.0, 0.0, "market closed");
         }
 
-        int busy = c.Positions.Count(p => IsBotOn(p.Label, p.Symbol, c.Context.Symbol)) + c.Orders.Count(o => IsBotOn(o.Label, o.Symbol, c.Context.Symbol));
+        // EXE-034 (d), row BP: the instance's one slot; with a family only the trades of that family count.
+        int busy = c.Positions.Count(p => InSlot(p.Label, p.Symbol, c.Context.Symbol)) + c.Orders.Count(o => InSlot(o.Label, o.Symbol, c.Context.Symbol));
         if (busy > 0 || c.Context.UnresolvedPlacement)
         {
             return c.Skip(SkipReason.SymbolBusy, busy, 0.0, "bot positions and orders on the symbol " + Text(busy) + (c.Context.UnresolvedPlacement ? ", unresolved placement" : string.Empty));
@@ -452,7 +482,8 @@ public sealed class PreTradeFilters
 
         // EXE-033 (orchestrating session's answer 1 on pull request 109): an Overnight stop of NightStopAtr x ATR(D1)
         // is a safety stop sized into the risk; MaxStopAtr x ATR(H4) does not bound it. MinStopPips does.
-        if (IsNight(c))
+        // EXE-034 (a), spec 3.11: nor a LevelBreak stop, the mode's own LevelStopAtr x ATR(H4) plus the spread.
+        if (IsNight(c) || IsLevel(c))
         {
             return null;
         }
@@ -763,7 +794,11 @@ public sealed class PreTradeFilters
             return c.Skip(SkipReason.BrokerDataInvalid, 0.0, 0.0, exception.Message);
         }
 
-        var trade = new PlannedTrade(c.Context.Symbol, c.Signal.Side, c.Entry, c.Stop, volume, margin);
+        // RSK-022: the labels of the instance's family are taken from the very snapshot the engine is given.
+        var trade = new PlannedTrade(c.Context.Symbol, c.Signal.Side, c.Entry, c.Stop, volume, margin)
+        {
+            FamilyLabels = _family.HasValue ? InstanceScope.LabelsOf(_family.Value, snapshot) : null,
+        };
         RiskCheckResult result = _risk.CheckNewTrade(snapshot, trade);
         if (_dailyBudgetRecordOnly && result.Reason == RiskReason.DailyBudgetExceeded)
         {
@@ -887,6 +922,13 @@ public sealed class PreTradeFilters
     private static bool IsBotOn(string label, string symbol, string wanted)
     {
         return RiskEngine.IsBotLabel(label) && string.Equals(symbol, wanted, StringComparison.Ordinal);
+    }
+
+    // EXE-034 (d): a bot trade of the symbol that takes the instance's one slot. With a family it is a trade of that
+    // family; without one (the core default) every bot trade of the symbol, as before.
+    private bool InSlot(string label, string symbol, string wanted)
+    {
+        return IsBotOn(label, symbol, wanted) && (!_family.HasValue || InstanceScope.Owns(_family.Value, label));
     }
 
     private static bool IsTerminal(ZoneState state)

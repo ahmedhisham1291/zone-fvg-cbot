@@ -53,6 +53,8 @@ public sealed class RecoveryService
     private readonly SessionRangeParameters? _sessionRange;
     private readonly ChochParameters? _choch;
     private readonly OvernightParameters? _overnight;
+    private readonly LevelBreakParameters? _levelBreak;
+    private readonly TradeFamily _family;
     private readonly ExecutionParameters _executionParameters;
     private readonly bool _newsEnabled;
     private readonly IBroker _broker;
@@ -111,8 +113,17 @@ public sealed class RecoveryService
     /// replay and its warm-up, are part of the parameter hash, and limit the broker read, the repair,
     /// the cancels and the closes of the symbol to the instance's own trades (<see cref="InstanceScope"/>).
     /// </param>
+    /// <param name="levelBreak">
+    /// SIG-044, EXE-034: the LevelBreak parameters in LevelBreak mode, or null (the default); validated
+    /// here, with LevelTrendFastEma below BiasEmaPeriod, and refused together with the parameters of
+    /// another mode. They select the engine of the replay (with
+    /// <see cref="ExecutionParameters.FridayNoEntryUtc"/>) and its warm-up, are part of the parameter
+    /// hash, and make the instance's family LevelBreak. In every mode the broker read, the repair,
+    /// the cancels and the closes of the symbol are limited to the trades of the instance's own
+    /// family (EXE-034 (c), <see cref="InstanceScope"/>).
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="ArgumentException">The symbol is empty, or more than one of breakout, session range, Choch and Overnight parameters is set (SIG-034, SIG-035, SIG-043).</exception>
+    /// <exception cref="ArgumentException">The symbol is empty, or more than one of breakout, session range, Choch, Overnight and LevelBreak parameters is set (SIG-034, SIG-035, SIG-043, SIG-044).</exception>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range.</exception>
     public RecoveryService(
         string symbol,
@@ -132,7 +143,8 @@ public sealed class RecoveryService
         SessionRangeParameters? sessionRange = null,
         ChochParameters? choch = null,
         SymbolProfileResult? symbolProfile = null,
-        OvernightParameters? overnight = null)
+        OvernightParameters? overnight = null,
+        LevelBreakParameters? levelBreak = null)
     {
         ArgumentNullException.ThrowIfNull(signalParameters);
         ArgumentNullException.ThrowIfNull(executionParameters);
@@ -159,7 +171,15 @@ public sealed class RecoveryService
             throw new ArgumentException("Overnight parameters must not be set together with breakout, session range or Choch parameters: one entry mode per instance (SIG-043).", nameof(overnight));
         }
 
+        levelBreak?.Validate(signalParameters.BiasEmaPeriod);
+        if (levelBreak != null && (breakout != null || sessionRange != null || choch != null || overnight != null))
+        {
+            throw new ArgumentException("LevelBreak parameters must not be set together with breakout, session range, Choch or Overnight parameters: one entry mode per instance (SIG-044).", nameof(levelBreak));
+        }
+
         _overnight = overnight;
+        _levelBreak = levelBreak;
+        _family = InstanceScope.FamilyOf(overnight, levelBreak);
         _symbol = symbol;
         _signalParameters = signalParameters;
         _breakout = breakout;
@@ -174,11 +194,11 @@ public sealed class RecoveryService
         _enterState = enterState ?? throw new ArgumentNullException(nameof(enterState));
         _marketHolidays = marketHolidays ?? Array.Empty<MonthDay>();
         _haltsRecordOnly = haltsRecordOnly;
-        _warmup = WarmupCalculator.For(signalParameters, breakout, sessionRange, choch, overnight);
-        _parameterHash = ParameterHash.Compute(signalParameters, executionParameters, breakout, sessionRange, choch, symbolProfile, overnight);
-        _trades = new TradeManager(symbol, executionParameters, broker, counter, events, overnight != null);
+        _warmup = WarmupCalculator.For(signalParameters, breakout, sessionRange, choch, overnight, levelBreak);
+        _parameterHash = ParameterHash.Compute(signalParameters, executionParameters, breakout, sessionRange, choch, symbolProfile, overnight, levelBreak);
+        _trades = new TradeManager(symbol, executionParameters, broker, counter, events, _family);
         _guard = new AccountGuard(symbol, riskParameters, broker);
-        _safety = new SafetyActions(symbol, executionParameters, broker, counter, events, overnight != null);
+        _safety = new SafetyActions(symbol, executionParameters, broker, counter, events, _family);
         _journal = new TradeJournal(symbol, riskParameters, broker, store, tradeEvents);
     }
 
@@ -344,6 +364,7 @@ public sealed class RecoveryService
         // SIG-034: the same for a session range id; a setup the replay found void is remembered for step 5.
         // REC-020: the Choch engine in the Choch model; a zone id is known because the replay returned a signal with it.
         // SIG-043: the Overnight engine in Overnight mode; an ON- id is known because the replay returned a signal with it.
+        // SIG-044: the LevelBreak engine in LevelBreak mode; an LH- or LL- id is known because the replay returned a signal with it.
         SignalEngine engine = ReplayEngine();
         var known = new SortedSet<string>(StringComparer.Ordinal);
         var voided = new SortedSet<string>(StringComparer.Ordinal);
@@ -391,23 +412,27 @@ public sealed class RecoveryService
             return SignalEngine.WithOvernight(_signalParameters, _overnight);
         }
 
+        if (_levelBreak is not null)
+        {
+            return SignalEngine.WithLevelBreak(_signalParameters, _levelBreak, _executionParameters.FridayNoEntryUtc);
+        }
+
         return _sessionRange is null
             ? new SignalEngine(_signalParameters, _breakout)
             : new SignalEngine(_signalParameters, _sessionRange, _executionParameters.FridayNoEntryUtc);
     }
 
-    // Step 3: the bot's positions and pending orders on this symbol, from the broker only. EXE-033 (row BA):
-    // only the trades the instance owns, so the other gold instance's order and position are never adopted,
-    // reported as strangers or cancelled here.
+    // Step 3: the bot's positions and pending orders on this symbol, from the broker only. EXE-034 (c), row BP:
+    // only the trades of the instance's own family, so the other gold instances' orders and positions are never
+    // adopted, reported as strangers or cancelled here.
     private BrokerStep ReadBroker()
     {
-        bool overnight = _overnight != null;
         List<PositionInfo> positions = _broker.GetPositions()
-            .Where(p => RiskEngine.IsBotLabel(p.Label) && string.Equals(p.Symbol, _symbol, StringComparison.Ordinal) && InstanceScope.Owns(overnight, p.Label))
+            .Where(p => RiskEngine.IsBotLabel(p.Label) && string.Equals(p.Symbol, _symbol, StringComparison.Ordinal) && InstanceScope.Owns(_family, p.Label))
             .OrderBy(p => p.Id)
             .ToList();
         List<PendingOrderInfo> orders = _broker.GetPendingOrders()
-            .Where(o => RiskEngine.IsBotLabel(o.Label) && string.Equals(o.Symbol, _symbol, StringComparison.Ordinal) && InstanceScope.Owns(overnight, o.Label))
+            .Where(o => RiskEngine.IsBotLabel(o.Label) && string.Equals(o.Symbol, _symbol, StringComparison.Ordinal) && InstanceScope.Owns(_family, o.Label))
             .OrderBy(o => o.Id)
             .ToList();
         return new BrokerStep(positions, orders);

@@ -42,6 +42,14 @@ namespace ZoneFvg.Core.App;
 /// ZoneFvg mode: the signal engine, the replay of recovery, the pre-trade filters and the parameter hash
 /// use the Choch parameters, the start line ends with <c>mode=ZoneFvg model=Choch</c>, and the daily zone
 /// counts name the window end <c>no-choch</c>.</para>
+/// <para>With <see cref="BotParameters.LevelBreak"/> set (SIG-044, EXE-034) the instance runs in LevelBreak
+/// mode: the signal engine, the replay of recovery, the pre-trade filters and the parameter hash use the
+/// LevelBreak parameters, the start line ends with <c>mode=LevelBreak</c>, and an open position of the mode
+/// is closed by the timed exit at LevelExitNy (duty <c>level-exit</c>).</para>
+/// <para>One trade slot for each instance (EXE-034 (c) and (d), RSK-022): the trade manager, the safety
+/// actions, recovery and the pre-trade filters are created with the trade family of the mode
+/// (<see cref="InstanceScope"/>), so the instance acts on, and counts for its slot and its entries per
+/// symbol and day, only the trades of its own family. The account limits count every bot trade.</para>
 /// <para>With SizingPlan Recovery (RSK-018, PLT-017) the start line ends with <c>sizing=Recovery</c>,
 /// after the mode and model fields; with Ladder it is unchanged.</para>
 /// <para>With SizingPlan Ladder and LadderEnabled false (fixed sizing, PLT-020, RSK-019) the start line
@@ -135,6 +143,9 @@ public sealed class BotCore
     // SIG-043, EXE-033: the Overnight parameters in Overnight mode, null in the other modes.
     private readonly OvernightParameters? _overnight;
 
+    // SIG-044, EXE-034: the LevelBreak parameters in LevelBreak mode, null in the other modes.
+    private readonly LevelBreakParameters? _levelBreak;
+
     // REC-020: true in the Choch model of ZoneFvg mode (BotParameters.Choch set).
     private readonly bool _choch;
 
@@ -204,25 +215,28 @@ public sealed class BotCore
         _mode = parameters.Mode;
         _sessionRange = parameters.SessionRange;
         _overnight = parameters.Overnight;
-        bool overnight = _overnight is not null;
+        _levelBreak = parameters.LevelBreak;
+
+        // EXE-034 (c), row BP: the family of the instance's mode; every action and every count of its slot is limited to it.
+        TradeFamily family = InstanceScope.FamilyOf(_overnight, _levelBreak);
         _choch = parameters.Choch is not null;
         _zoneCounts = new ZoneOutcomeCounts(_choch);
         _symbolProfile = parameters.SymbolProfile;
-        _parameterHash = ParameterHash.Compute(parameters.Signal, parameters.Execution, parameters.Breakout, parameters.SessionRange, parameters.Choch, _symbolProfile, _overnight);
+        _parameterHash = ParameterHash.Compute(parameters.Signal, parameters.Execution, parameters.Breakout, parameters.SessionRange, parameters.Choch, _symbolProfile, _overnight, _levelBreak);
         _news = CreateNews(parameters, store, http, isBacktest);
         _requests = new RequestCounter(parameters.Risk);
         _errors = new ErrorCounter(parameters.Risk);
         _events = new CoreEvents(this);
-        _filters = new PreTradeFilters(parameters.Execution, parameters.Signal, parameters.Risk, broker, _news, _events, _haltsLogOnly, parameters.Breakout, parameters.SessionRange, parameters.Choch, _symbolProfile, _overnight);
+        _filters = new PreTradeFilters(parameters.Execution, parameters.Signal, parameters.Risk, broker, _news, _events, _haltsLogOnly, parameters.Breakout, parameters.SessionRange, parameters.Choch, _symbolProfile, _overnight, _levelBreak, family);
         _orders = new OrderManager(broker, _requests, _events, _haltsLogOnly);
-        // EXE-033 (row BA): an Overnight instance acts only on Overnight trades, every other instance on every other.
-        _trades = new TradeManager(_symbol, parameters.Execution, broker, _requests, _events, overnight);
+        // EXE-034 (c), row BP (it replaces the two-way rule of EXE-033, row BA): an instance acts only on the trades of its own family.
+        _trades = new TradeManager(_symbol, parameters.Execution, broker, _requests, _events, family);
         _guard = new AccountGuard(_symbol, parameters.Risk, broker);
         _riskEngine = new RiskEngine(parameters.Risk);
-        _safety = new SafetyActions(_symbol, parameters.Execution, broker, _requests, _events, overnight);
+        _safety = new SafetyActions(_symbol, parameters.Execution, broker, _requests, _events, family);
         var tradeEvents = new CoreTradeEvents(this);
         _tradeJournal = new TradeJournal(_symbol, parameters.Risk, broker, store, tradeEvents);
-        _recovery = new RecoveryService(_symbol, parameters.Signal, parameters.Execution, parameters.Risk, _newsEnabled, broker, store, tradeEvents, _requests, _events, EnterStateAfterRecovery, _marketHolidays, _haltsLogOnly, parameters.Breakout, parameters.SessionRange, parameters.Choch, _symbolProfile, _overnight);
+        _recovery = new RecoveryService(_symbol, parameters.Signal, parameters.Execution, parameters.Risk, _newsEnabled, broker, store, tradeEvents, _requests, _events, EnterStateAfterRecovery, _marketHolidays, _haltsLogOnly, parameters.Breakout, parameters.SessionRange, parameters.Choch, _symbolProfile, _overnight, _levelBreak);
     }
 
     /// <summary>The current state (REC-001).</summary>
@@ -380,6 +394,11 @@ public sealed class BotCore
         {
             // SIG-043, PLT-021: the same field in Overnight mode.
             start.Add(("mode", "Overnight"));
+        }
+        else if (_mode == EntryMode.LevelBreak)
+        {
+            // SIG-044, PLT-023: the same field in LevelBreak mode.
+            start.Add(("mode", "LevelBreak"));
         }
         else if (_choch)
         {
@@ -1217,21 +1236,22 @@ public sealed class BotCore
         }
     }
 
-    // EXE-025: in SessionRange mode, and (EXE-033) in Overnight mode with NightExitNy and the duty name
-    // night-exit; in the other modes nothing. Against a closed market no request is sent and the exit, which stays
-    // due, is made at the first call after the reopen (as EXE-016). Positions are read from the broker each time.
+    // EXE-025: in SessionRange mode, (EXE-033) in Overnight mode with NightExitNy and the duty name night-exit, and
+    // (EXE-034 (b)) in LevelBreak mode with LevelExitNy and the duty name level-exit; in the other modes nothing.
+    // Against a closed market no request is sent and the exit, which stays due, is made at the first call after
+    // the reopen (as EXE-016). Positions are read from the broker each time.
     // EXE-026: at a closed M15 bar whose close time is at or after the exit the close is sent without reading the
     // reported market state, since the bar is proof that the market trades; the timer (barClose null) and a bar
     // that closed before the exit keep the market check. One call per bar, so one close request per bar.
     private void RangeExitDuty(DateTime now, DateTime? barClose)
     {
-        TimeSpan? exit = _sessionRange?.ExitNy ?? _overnight?.NightExitNy;
+        TimeSpan? exit = _sessionRange?.ExitNy ?? _overnight?.NightExitNy ?? _levelBreak?.LevelExitNy;
         if (exit == null || !_trades.RangeExitDue(now, exit.Value))
         {
             return;
         }
 
-        string duty = _overnight is null ? "range-exit" : "night-exit";
+        string duty = _levelBreak is not null ? "level-exit" : _overnight is not null ? "night-exit" : "range-exit";
         bool barAtExit = barClose.HasValue && _trades.RangeExitDue(barClose.Value, exit.Value);
         if (barAtExit || _safety.MarketOpen())
         {

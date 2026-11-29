@@ -56,11 +56,12 @@ public sealed class Journal
     /// entry, stop, target, stopPips (1 decimal), volume (0 decimals), spreadPips (1 decimal),
     /// costToRisk (3 decimals), news, skip (reason or <c>none</c>) (OPS-001). For a breakout signal
     /// two more keys follow: kind (<c>breakout</c>) and level (OPS-010); for a session range signal
-    /// kind (<c>range</c>) and level, the range edge that is traded (SIG-034); for a Choch signal
-    /// kind (<c>choch</c>), level (the broken swing level), sweep (<c>yes</c> or <c>no</c>), target
-    /// (the source of SIG-040) and rr (the reward on the signal's own levels, as a price is written)
-    /// (OPS-011). When the drawdown brake set the risk of a taken order (RSK-019) the line ends with
-    /// brake (<c>on</c>), peak, balance and riskPercent.
+    /// kind (<c>range</c>) and level, the range edge that is traded (SIG-034); for a LevelBreak
+    /// signal kind (<c>levelbreak</c>) and level, the level high or low that is traded (EXE-034);
+    /// for a Choch signal kind (<c>choch</c>), level (the broken swing level), sweep (<c>yes</c> or
+    /// <c>no</c>), target (the source of SIG-040) and rr (the reward on the signal's own levels, as
+    /// a price is written) (OPS-011). When the drawdown brake set the risk of a taken order
+    /// (RSK-019) the line ends with brake (<c>on</c>), peak, balance and riskPercent.
     /// </summary>
     /// <param name="entry">The signal fields.</param>
     /// <returns>The line written.</returns>
@@ -99,6 +100,12 @@ public sealed class Journal
         {
             // SIG-034: the same two keys for a session range signal; the level is the range edge that is traded.
             fields.Add(("kind", "range"));
+            fields.Add(("level", JournalFormat.Price(entry.Level)));
+        }
+        else if (entry.Kind == SignalKind.LevelBreak)
+        {
+            // EXE-034: the same two keys for a LevelBreak signal; the level is the level high or low that is traded.
+            fields.Add(("kind", "levelbreak"));
             fields.Add(("level", JournalFormat.Price(entry.Level)));
         }
         else if (entry.Kind == SignalKind.Choch)
