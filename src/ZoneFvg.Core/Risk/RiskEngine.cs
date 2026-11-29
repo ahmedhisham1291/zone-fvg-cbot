@@ -685,13 +685,14 @@ public sealed class RiskEngine
     {
         DateTime dayStart = CestClock.StartOfCestDayUtc(snapshot.ServerTimeUtc);
 
-        // Bot positions entered today, keyed by position id so that partial closes count once.
-        var positionSymbols = new SortedDictionary<long, string>();
+        // Bot positions entered today, keyed by position id so that partial closes count once. The value says
+        // whether the position counts for the symbol of the new trade (RSK-010) and, with a family, for it (RSK-022).
+        var positions = new SortedDictionary<long, bool>();
         foreach (ClosedTradeInfo closed in snapshot.History)
         {
             if (IsBotLabel(closed.Label) && closed.EntryTimeUtc >= dayStart)
             {
-                positionSymbols[closed.PositionId] = closed.Symbol;
+                positions[closed.PositionId] = CountsForSymbol(trade, closed.Symbol, closed.Label);
             }
         }
 
@@ -699,15 +700,15 @@ public sealed class RiskEngine
         {
             if (IsBotLabel(position.Label) && position.OpenTimeUtc >= dayStart)
             {
-                positionSymbols[position.Id] = position.Symbol;
+                positions[position.Id] = CountsForSymbol(trade, position.Symbol, position.Label);
             }
         }
 
         int symbolEntries = 1;
-        int accountEntries = 1 + positionSymbols.Count;
-        foreach (string symbol in positionSymbols.Values)
+        int accountEntries = 1 + positions.Count;
+        foreach (bool counts in positions.Values)
         {
-            symbolEntries += string.Equals(symbol, trade.Symbol, StringComparison.Ordinal) ? 1 : 0;
+            symbolEntries += counts ? 1 : 0;
         }
 
         foreach (PendingOrderInfo order in snapshot.PendingOrders)
@@ -715,7 +716,7 @@ public sealed class RiskEngine
             if (IsBotLabel(order.Label) && order.CreatedTimeUtc >= dayStart)
             {
                 accountEntries++;
-                symbolEntries += string.Equals(order.Symbol, trade.Symbol, StringComparison.Ordinal) ? 1 : 0;
+                symbolEntries += CountsForSymbol(trade, order.Symbol, order.Label) ? 1 : 0;
             }
         }
 
@@ -730,5 +731,31 @@ public sealed class RiskEngine
         }
 
         return null;
+    }
+
+    // RSK-010, RSK-022: a bot entry counts for "entries per symbol per day" when it is on the symbol of the new trade
+    // and, when the new trade names the labels of its family, when its full label is one of them (ordinal equality,
+    // whatever comparer the set was made with). Without a family every bot entry of the symbol counts, as before.
+    private static bool CountsForSymbol(PlannedTrade trade, string symbol, string label)
+    {
+        if (!string.Equals(symbol, trade.Symbol, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (trade.FamilyLabels is null)
+        {
+            return true;
+        }
+
+        foreach (string member in trade.FamilyLabels)
+        {
+            if (string.Equals(member, label, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
