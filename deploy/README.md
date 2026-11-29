@@ -8,7 +8,7 @@ administrator. Follow the steps in order and do not skip a check.
   [`docs/runbook.md`](../docs/runbook.md).
 - The 14 fault-injection tests you must pass before the Challenge:
   [`docs/test-records/WP11-fault-injection.md`](../docs/test-records/WP11-fault-injection.md).
-- The entry mode (Breakout, ZoneFvg, SessionRange or Overnight), which mode and values
+- The entry mode (Breakout, ZoneFvg, SessionRange, Overnight or LevelBreak), which mode and values
   the live files carry, how to change them, the two records you sign before
   an instance trades in Breakout mode on the Challenge account, and what
   must happen before SessionRange trades there: section "Entry mode" below,
@@ -130,7 +130,8 @@ runs one of them, chosen with the parameter `EntryMode` at start:
   An open position is closed at 16:30 New York. It is meant for gold only.
   **The default from spec v0.16** (owner request of 27 November 2026, rows
   AS to AX): `EntryMode=SessionRange` with `EntryModel=Fvg`, all day, a
-  fixed 0.75% of balance per trade and the drawdown brake (see "Which mode
+  fixed percent of balance per trade (0.6% from spec v0.21, row BT; 0.75%
+  in v0.16 to v0.20) and the drawdown brake (see "Which mode
   and which values go live" below). Only the XAUUSD instance is started
   with it; no currency-pair instance runs SessionRange. The gates before the
   Challenge are in "Before SessionRange trades on the Challenge account"
@@ -142,7 +143,7 @@ alerts) is the same in all modes. The twelve parameters of the group
 
 | Parameter | Value in the example files | What it does |
 |---|---|---|
-| `EntryMode` | `SessionRange` | `SessionRange` (the default from spec v0.16), `ZoneFvg` or `Breakout`. Any other text makes the bot refuse to start and name the parameter. Breakout and SessionRange also need `EntryModel=Fvg`; Breakout also needs a window that ends before 24:00 (`SessionStartUtc=07:00`, `SessionEndUtc=17:00`) |
+| `EntryMode` | `SessionRange` | `SessionRange` (the default from spec v0.16), `ZoneFvg`, `Breakout`, `Overnight` or `LevelBreak` (the last two: the paragraphs under this table). Any other text makes the bot refuse to start and name the parameter. Breakout, SessionRange, Overnight and LevelBreak also need `EntryModel=Fvg`; Breakout also needs a window that ends before 24:00 (`SessionStartUtc=07:00`, `SessionEndUtc=17:00`) |
 | `BreakoutEntryBufferAtr` | `0.1` | Breakout mode: how far beyond the confirming bar the stop order is placed, in ATR(M15) |
 | `BreakoutStopAtr` | `1.0` | Breakout mode: stop distance from the entry, in ATR(H4) |
 | `TrendSlowEmaPeriod` | `200` | Breakout mode: trend filter. A buy needs the D1 EMA(`BiasEmaPeriod`) above the D1 EMA(`TrendSlowEmaPeriod`), a sell below it (spec 3.1). `0` switches it off. Allowed: 0 or 2 to 10000 |
@@ -169,7 +170,7 @@ and are not part of the parameter hash. The gold file uses the same twelve
 values as the forex files.
 
 **Overnight (spec 3.10, v0.18).** `EntryMode=Overnight` is the fourth mode,
-for the second gold instance only (see "Gold as two instances" below). Its
+for the second gold instance only (see "Gold as three instances" below). Its
 seven parameters, group "Overnight", are the next seven lines of every file,
 directly after `RangeTrendFastEma`: `NightEntryNy` 18:15 and `NightLatestNy`
 19:00 (the evaluation bar closes at or after the first and before the second,
@@ -181,6 +182,33 @@ the order). They are checked at start in every mode (times `HH:mm` in the
 order of the trading day, the three numbers above 0, minutes 1 to 180) and
 used in Overnight mode only; the parameter hash covers them in Overnight
 mode only. Overnight also needs `EntryModel=Fvg`.
+
+**LevelBreak (spec 3.11, v0.21).** `EntryMode=LevelBreak` is the fifth mode,
+for the third gold instance only (see "Gold as three instances" below). In
+a D1 uptrend it places a buy stop at the highest high of the last 20 closed
+D1 bars, in a D1 downtrend a sell stop at their lowest low; the order is
+placed at 18:15 New York, ends at 12:00 New York, and an open position is
+closed at 16:30 New York. Its six parameters, group "LevelBreak", are the
+next six lines of every file, directly after `NightOrderMinutes`:
+`LevelLookbackDays` 20 (the number of closed D1 bars whose highest high and
+lowest low are the two levels; 2 to 100), `LevelTrendFastEma` 20 (a buy
+when the D1 EMA(20) is above the D1 EMA(`BiasEmaPeriod`, 50) on the last
+closed D1 bar, a sell when it is below, no order when they are equal; 2 to
+`BiasEmaPeriod` − 1), `LevelStartNy` 18:15 (the day's order is decided once,
+at the first M15 bar that closes at or after this New York time),
+`LevelLastEntryNy` 12:00 (the order ends; on a Friday not later than
+`FridayNoEntryUtc`), `LevelExitNy` 16:30 (an open position is closed) and
+`LevelStopAtr` 2.0 (stop distance in ATR(H4); above 0, at most 10). The
+target is `RewardRisk` (2.0) times the stop distance. One order per trading
+day: when it ends, by its time or before a news window, it is not placed
+again that day. The six values are checked at start in every mode (times
+`HH:mm`, read in the order of the trading day, which starts at 17:00 New
+York) and used in LevelBreak mode only; that `LevelTrendFastEma` is below
+`BiasEmaPeriod` is checked in LevelBreak mode, the only mode that uses it;
+the parameter hash covers them in LevelBreak mode only. The largest-stop
+check (`MaxStopAtr`) does not apply to this mode, the smallest stop
+(`MinStopPips`) and the cost check do. LevelBreak also needs
+`EntryModel=Fvg`.
 
 **Entry model of ZoneFvg mode (spec 3.9, v0.11).** In ZoneFvg mode the
 parameter `EntryModel` chooses the trigger at a touched zone: `Choch` (the
@@ -213,8 +241,9 @@ hash only with `EntryModel=Choch`, so the Fvg model keeps its hash.
 **Warm-up of the trend filter.** The D1 EMA of period n reads 4 x n closed
 D1 bars, so with `TrendSlowEmaPeriod` 200 the bot needs 801 closed D1 bars
 (about 3.1 years) before it can trade its first breakout; with the filter
-off it needs 201 (`BiasEmaPeriod` 50). ZoneFvg and SessionRange need the
-same 201 D1 bars, and every mode needs 248 H4 and 1968 M15 bars with the
+off it needs 201 (`BiasEmaPeriod` 50). ZoneFvg, SessionRange, Overnight and
+LevelBreak need the same 201 D1 bars (the 20 D1 bars of the LevelBreak
+levels are among them), and every mode needs 248 H4 and 1968 M15 bars with the
 default values; the Choch model needs 2087 M15 bars (its 32-bar window and
 the 100-bar M15 swing lookback). The bot writes one Log line at start,
 `closed bars loaded at start against the warm-up: D1 ... of 201, H4 ... of
@@ -256,22 +285,26 @@ symbol, before the laptop stage, write into the files:
   `MonthlyLossLimitPercent=2.0` (spec v0.19, row BF: once the account's closed
   result for the Prague-time calendar month reaches -2% of the initial capital,
   -2,000 USD at 100,000, no new entry until the next month and pending entry
-  orders are cancelled; it counts every closed trade of the account, so both
-  gold instances stop together; it never closes a trade; `0` switches it off),
+  orders are cancelled; it counts every closed trade of the account, so the
+  three gold instances stop together; it never closes a trade; `0` switches it off),
   `MaxVolumeUnits=0.0` (automatic: 3,000,000
-  units, gold 1,000 ounces), `RiskPercent=0.75` with `LadderEnabled=false`
-  (a fixed 0.75% of balance per trade; `true` for the ladder, the one value
+  units, gold 1,000 ounces), `RiskPercent=0.6` with `LadderEnabled=false`
+  (a fixed 0.6% of balance per trade from spec v0.21, row BT; 0.75% in
+  v0.16 to v0.20; the Overnight file carries 0.5; `true` for the ladder, the one value
   you choose), the drawdown brake off, `DrawdownBrakePercent=0.0` (from
   spec v0.18, row BC; the start line ends with `brake=off`), with
   `DrawdownBrakeFactor=0.5` (with fixed sizing only and `DrawdownBrakePercent=3`:
   while the balance is 3% or more below its peak since `RiskEpochDate`, a new
-  trade risks 0.375%; the full 0.75% comes back as soon as it is less than 3%
+  trade risks half, 0.3%; the full 0.6% comes back as soon as it is less than 3%
   below; the ladder and Recovery ignore it; the start line then ends with
   `brake=3/0.5`), the seven Overnight values after the range values
   (`NightEntryNy=18:15`, `NightLatestNy=19:00`, `NightExitNy=02:45`,
   `NightEntryBufferAtr=0.03`, `NightStopAtr=1.0`, `NightTargetR=5.0`,
   `NightOrderMinutes=60`; used in Overnight mode only, checked at start in
-  every mode),
+  every mode), the six LevelBreak values after them (`LevelLookbackDays=20`,
+  `LevelTrendFastEma=20`, `LevelStartNy=18:15`, `LevelLastEntryNy=12:00`,
+  `LevelExitNy=16:30`, `LevelStopAtr=2.0`; used in LevelBreak mode only,
+  checked at start in every mode),
   `SizingPlan=Ladder`, `RecoveryRunLossPercent=1.0`,
   `RecoveryMaxRiskPercent=1.28`, and the per-trade sanity cap, the open-risk
   cap and the currency cap off (`SanityCapEnabled=false` with
@@ -293,20 +326,30 @@ the broker reports) and, in Breakout mode, the breakout
 values with the trading window (`TrendSlowEmaPeriod` and
 `BreakoutLastConfirmUtc` only when they are not switched off); in
 SessionRange mode the six range values and `RangeTrendFastEma` when it is
-not 0. It does not cover the risk and
+not 0; in Overnight mode the seven Night values; in LevelBreak mode the six
+Level values. It does not cover the risk and
 news values (`src/ZoneFvg.Core/Execution/ParameterHash.cs`). If a hash
 differs, a value differs from the accepted run: stop that instance and
 compare the files before it trades. For the example files as they are:
 
 | Settings | Four forex files | Gold file |
 |---|---|---|
-| As the files are (SessionRange, Fvg, `RangeTrendFastEma=20`, all day, the four values automatic) | `3280d399` | `2dea1bc3` |
-| The same with `RangeTrendFastEma=0` (the files of v0.16) | `f949f461` | `469b1f35` |
-| `EntryMode=ZoneFvg`, `EntryModel=Choch`, all day, `ChochUseBias=true` (the files of v0.14 and v0.15) | `13502944` | `0e7d9dc3` |
-| `EntryMode=Breakout`, `EntryModel=Fvg`, 07:00 to 17:00 | `b8e70ce0` | `faade1ee` |
-| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=20`, 07:00 to 17:00 | `afa64011` | `9078773f` |
-| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=0`, 07:00 to 17:00 | `f99c0872` | `57c90d56` |
-| `EntryMode=ZoneFvg`, `EntryModel=Fvg`, 07:00 to 17:00 | `a1e63feb` | `8655594c` |
+| As the files are (SessionRange, Fvg, `RangeTrendFastEma=20`, all day, the four values automatic) | `3280d399` | `1707751a` |
+| The same with `RangeTrendFastEma=0` (the files of v0.16) | `f949f461` | `f244ee4f` |
+| `EntryMode=ZoneFvg`, `EntryModel=Choch`, all day, `ChochUseBias=true` (the files of v0.14 and v0.15) | `13502944` | `2ec9b2fa` |
+| `EntryMode=Breakout`, `EntryModel=Fvg`, 07:00 to 17:00 | `b8e70ce0` | `e404b7eb` |
+| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=20`, 07:00 to 17:00 | `afa64011` | `701d5d77` |
+| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=0`, 07:00 to 17:00 | `f99c0872` | `0edee63e` |
+| `EntryMode=ZoneFvg`, `EntryModel=Fvg`, 07:00 to 17:00 | `a1e63feb` | `62e25c0b` |
+| `xauusd-overnight.cbotset.example` as it is (`EntryMode=Overnight`, all day) | not used | `caac2d93` |
+| `xauusd-levelbreak.cbotset.example` as it is (`EntryMode=LevelBreak`, all day) | not used | `6c676875` |
+
+**The gold column changed with spec v0.21 (row BS, WP46):** gold's automatic
+`MinStopPips` is now 5 USD and is written into the hash text as
+`auto:5USD` (`auto:8USD` before). Until v0.20 the seven rows above gave
+`2dea1bc3`, `469b1f35`, `0e7d9dc3`, `faade1ee`, `9078773f`, `57c90d56` and
+`8655594c`, and the Overnight file `826c617f`. A backtest log made with an
+older build shows the old value; the forex column did not change.
 
 The gold hashes are the same at a pip of 1 and of 0.01. `RangeTrendFastEma=20`
 (spec v0.17, WP42) changed the SessionRange hashes; with 0 they are those of
@@ -318,14 +361,18 @@ v0.13 gave `8aa3f28a` / `fbdef461` (Breakout), `f681dff2` / `05ee8872`
 (ZoneFvg) and `3f0f30a3` / `377b6162` (SessionRange), and those values set
 by hand still give them. (Computed with the rule of `ParameterHash`:
 SHA-256 of the canonical text, first eight hex characters, with Python's
-hashlib. The first two rows are also asserted in
-`tests/ZoneFvg.Core.Tests/App/Plt020SessionRangeDefaultsTests.cs`, the
-second in `tests/ZoneFvg.Core.Tests/Execution/ParameterHashProfileTests.cs`.)
+hashlib. Every gold value of the table is asserted in the tests:
+`ParameterHashRangeTrendTests.cs` and `ParameterHashProfileTests.cs` under
+`tests/ZoneFvg.Core.Tests/Execution/`, and `Plt020SessionRangeDefaultsTests.cs`,
+`Plt023CbotLevelBreakTests.cs` and `Plt023ParameterFilesTests.cs` under
+`tests/ZoneFvg.Core.Tests/App/`; the last one reads the nine files line by
+line.)
 
 **Check after each start.** The first adapter line ends with the mode, for
 example `ZFVG adapter version 0.1.0, symbol EURUSD, backtest no, mode Breakout`.
 In Breakout mode the core `start` line also has `mode=Breakout`, in
-SessionRange mode `mode=SessionRange`, in Overnight mode `mode=Overnight`;
+SessionRange mode `mode=SessionRange`, in Overnight mode `mode=Overnight`,
+in LevelBreak mode `mode=LevelBreak`;
 in ZoneFvg mode it has no `mode=` field. With fixed sizing
 (`SizingPlan=Ladder`, `LadderEnabled=false`) the line ends with `brake=off`
 (the default from spec v0.18; `brake=3/0.5` with `DrawdownBrakePercent=3`),
@@ -348,14 +395,26 @@ order of the bot. Why:
   In both cases the order is not what the new values would place. So
   before you change a parameter or the mode, wait until no bot order is
   pending (a ZoneFvg or Breakout entry order lives two hours at most:
-  `EntryExpiryBars` 8 bars of 15 minutes; a SessionRange order lives until
-  12:00 New York), or cancel it by hand in the cTrader app.
+  `EntryExpiryBars` 8 bars of 15 minutes; a SessionRange or LevelBreak order
+  lives until 12:00 New York, an Overnight order 60 minutes), or cancel it by
+  hand in the cTrader app.
 - The timed exit at `RangeExitNy` (16:30 New York) runs only in an instance
   in SessionRange mode. A SessionRange position (label with `RH-` or
   `RL-`) that is open when the instance starts in another mode keeps its
   stop loss, its take profit and the Friday close, but it is **not** closed
   at 16:30 New York. So do not change `EntryMode` while the instance has an
   order or a position.
+- From spec v0.21 (row BP) this is stricter for the three gold instances.
+  An instance acts only on the trades of its own family: a LevelBreak
+  instance on labels with `LH-` or `LL-`, an Overnight instance on labels
+  with `ON-`, an instance of any other mode on every other bot trade. A
+  LevelBreak or Overnight order or position that is left behind when its
+  instance is stopped or started in another mode is touched by no instance:
+  not cancelled, not closed at its timed exit (`LevelExitNy`, `NightExitNy`)
+  and not closed on Friday evening. It keeps its stop loss and take profit
+  at the broker, it still counts in the daily budget of every instance, and
+  only the emergency guard closes it. Close or cancel it by hand in the
+  cTrader app if its instance will not run again in that mode.
 
 **Before Breakout mode trades on the Challenge account.** Two records must
 be run and signed by you on a demo or FTMO Free Trial account first
@@ -402,39 +461,105 @@ them. On a demo or FTMO Free Trial account, with the XAUUSD file, first:
 
 Then the Challenge. When it is started stays your decision (spec 15.7).
 The gold instance's `hash=` must equal that of the run you judged
-(`2dea1bc3` with the example files as they are, all day; `9078773f` with
-07:00 to 17:00; `469b1f35` and `57c90d56` with `RangeTrendFastEma=0`).
+(`1707751a` with the example files as they are, all day; `701d5d77` with
+07:00 to 17:00; `f244ee4f` and `0edee63e` with `RangeTrendFastEma=0`; a run
+made before spec v0.21 shows `2dea1bc3`, `9078773f`, `469b1f35` or
+`57c90d56`, the same settings with the smallest gold stop of 8 USD).
 
-**Gold as two instances: SessionRange and Overnight (spec v0.18, rows AZ to
-BE).** Gold runs as two instances on the same account and symbol: the
-SessionRange instance with `deploy/params/xauusd.cbotset.example`
-(`RiskPercent=0.75`) and the Overnight instance with
-`deploy/params/xauusd-overnight.cbotset.example` (`EntryMode=Overnight`,
-`RiskPercent=1.0`, its own `HeartbeatUrl`; every other line equals the
-XAUUSD file). On the VPS the second instance is the container
-`xauusd-overnight` with the folder `params/xauusd-overnight/` (step 10).
-The Overnight instance places a buy stop at 18:15 New York on Monday to
-Thursday evenings just above the price (the close of the 18:15 bar, plus the
-spread, plus 0.03 x ATR(M15)) that lives 60 minutes, with a stop one daily
-ATR below the entry and a safety target of 5R; an open position is closed at
-02:45 New York. Its stop is not limited by `MaxStopAtr` x ATR(H4) (that
-limit applies to the other modes only); the smallest stop (`MinStopPips`,
-automatic 8 USD) applies. Its orders carry `ON-yyyyMMdd` in the label. Neither
-instance cancels, closes, modifies or time-exits the other's order or
-position (only the emergency guard closes every bot trade of the account),
-and an instance does not enter while any bot order or position is open on
-XAUUSD, so the two never hold a position together. **The account limits are
-shared:** the daily budget (2%), the kill switch (8%), the monthly loss
-limit and the FTMO guard count both instances' trades. The Overnight
-instance's `hash=` is `826c617f` with the example file as it is (all day,
-the four values automatic, at a pip of 1 and of 0.01). The drawdown brake is
-off in all six files from v0.18 (`DrawdownBrakePercent=0.0`, row BC; the
+**Gold as three instances: SessionRange, LevelBreak and Overnight (spec
+v0.18, rows AZ to BE; spec v0.21, rows BO to BW).** Gold runs as three
+instances on the same account and symbol, each with its own parameter
+file, container, storage, log and heartbeat check:
+
+| Instance | File under `deploy/params/` | Risk per trade | Container and folder on the VPS | Labels | `hash=` of the file as it is |
+|---|---|---|---|---|---|
+| SessionRange | `xauusd.cbotset.example` | `RiskPercent=0.6` | `xauusd`, `params/xauusd/` | `RH-yyyyMMdd`, `RL-yyyyMMdd` | `1707751a` |
+| LevelBreak | `xauusd-levelbreak.cbotset.example` | `RiskPercent=0.6` | `xauusd-levelbreak`, `params/xauusd-levelbreak/` | `LH-yyyyMMdd`, `LL-yyyyMMdd` | `6c676875` |
+| Overnight | `xauusd-overnight.cbotset.example` | `RiskPercent=0.5` | `xauusd-overnight`, `params/xauusd-overnight/` | `ON-yyyyMMdd` | `caac2d93` |
+
+The LevelBreak file equals the XAUUSD file except `EntryMode=LevelBreak` and
+its own `HeartbeatUrl`; the Overnight file except `EntryMode=Overnight`,
+`RiskPercent=0.5` and its own `HeartbeatUrl`. The three hashes are for all
+day and the four automatic values, at a pip of 1 and of 0.01. Until spec
+v0.20 the risk was 0.75% (SessionRange) and 1.0% (Overnight).
+
+- **SessionRange** (spec 3.8): a stop order at the edge of the 19:00 to
+  03:00 New York range on the side of the D1 trend, until 12:00 New York;
+  an open position is closed at 16:30 New York.
+- **LevelBreak** (spec 3.11): at 18:15 New York a buy stop at the highest
+  high of the last 20 closed D1 bars when the D1 EMA(20) is above the D1
+  EMA(50), or a sell stop at their lowest low when it is below; the stop is
+  2 x ATR(H4) from the entry, the target twice the stop distance; the order
+  ends at 12:00 New York and an open position is closed at 16:30 New York.
+  On most days the level is far from price and the order rests until its
+  end without filling (in the research 1,638 orders gave 256 trades). While
+  it rests it counts with its full risk in the daily budget.
+- **Overnight** (spec 3.10): a buy stop at 18:15 New York on Monday to
+  Thursday evenings just above the price (the close of the 18:15 bar, plus
+  the spread, plus 0.03 x ATR(M15)) that lives 60 minutes, with a stop one
+  daily ATR below the entry and a safety target of 5R; an open position is
+  closed at 02:45 New York.
+
+The stops of Overnight and LevelBreak are not limited by `MaxStopAtr` x
+ATR(H4) (that limit applies to the other modes only); the smallest stop
+(`MinStopPips`, automatic 5 USD for gold from spec v0.21, row BS; 8 USD
+before) applies to all three.
+
+**Each instance holds its own one trade (row BP).** The bot trades of a
+symbol fall into three families by the id in their label: LevelBreak ids
+(`LH-`, `LL-`), Overnight ids (`ON-`) and every other bot trade. An
+instance enters while it has no order or position **of its own family**
+on XAUUSD, so the three instances can each hold one order or position at
+the same time; by their hours SessionRange and Overnight are never in a
+position together, so at most two positions are open at once. Two instances
+of the same mode still share one slot: never start a second instance with
+the same `EntryMode` on XAUUSD. No instance cancels, closes, modifies or
+time-exits an order or position of another family, also after a restart
+(only the emergency guard closes every bot trade of the account). The
+breaker "entries per symbol per day" (`MaxEntriesPerSymbolPerDay` 2) counts
+the instance's own family (row BR): one instance still stops after two
+entries of its own in a Prague day.
+
+**The account limits are shared (row BQ):** the daily budget (2%), the
+monthly loss limit (2%), the kill switch (8%), the FTMO guard and the
+breaker "entries per account per day" (`MaxEntriesPerDay` 6) count the
+trades of all three instances. With these files the three can be at risk
+together with at most 1.7% of the initial capital (0.6 + 0.6 + 0.5), inside
+the 2% daily budget, which is checked before every order with every open
+position and pending order of the account counted. So after a loss on the
+same Prague day an instance can be refused its order with
+`skip=DailyBudgetExceeded` while another instance holds one: that is the
+shared budget at work, not a fault. The drawdown brake is
+off in all nine files (`DrawdownBrakePercent=0.0`, row BC; the
 `start` line ends with `brake=off`).
+
+**Before the three instances trade on a funded or Challenge account (row
+BW).** The gates are unchanged, and the Free Trial comes first:
+
+1. The Free Trial weeks of row AX with the three files, before any funded
+   or Challenge account. LevelBreak was picked from thousands of tried
+   rules and is unproven for this bot (spec 3.11); these weeks are its
+   first clean test.
+2. During those weeks fill in
+   [`docs/test-records/WP46-three-instances.md`](../docs/test-records/WP46-three-instances.md)
+   for at least ten trading days: per day and instance, whether an order
+   was placed, the journal's skip reason when not, and whether any instance
+   touched another's order or position.
+3. The stop-order record
+   [`docs/test-records/WP26-stop-orders.md`](../docs/test-records/WP26-stop-orders.md)
+   (PLT-011): all three instances enter with stop orders.
+4. The cost gate of the Overnight instance (row BD), below.
+
+A backtest cannot stand in for these weeks: cTrader backtests one instance
+at a time, so it shows neither the shared limits nor the three instances
+side by side, and the backtest has no news history, while the live news
+filter ends some orders early ([`docs/backtest-howto.md`](../docs/backtest-howto.md),
+Part 5b).
 
 **Before the Overnight instance trades on the Challenge account (row BD,
 the cost gate).** The effect of this mode depends on the cost: with a spread
 of 0.50 USD the research total fell from +23R to +14R, with 0.80 USD to +1R.
-On the Free Trial, with both gold files, fill in
+On the Free Trial, with the gold files, fill in
 [`docs/test-records/WP43-overnight-spread.md`](../docs/test-records/WP43-overnight-spread.md)
 for at least ten Overnight evaluations: the spread of the journal line and
 whether the entry was taken or skipped. Entries are made only while the
@@ -486,7 +611,11 @@ before you pay for a server.
    differs among the forex files, one monitor per symbol). From spec v0.14
    the gold file differs only in its heartbeat (see "Gold (XAUUSD)" below).
    All five instances use the chosen `EntryMode`, and each `hash=` equals
-   the accepted run of its symbol (see "Entry mode" above).
+   the accepted run of its symbol (see "Entry mode" above). For gold as
+   three instances ("Gold as three instances" above) add two more
+   instances on M15 charts of XAUUSD, one with the values of the Overnight
+   file and one with the values of the LevelBreak file, each with its own
+   `HeartbeatUrl`.
 5. Optional, one instance only: right-click it and choose **Start in external
    process**, then close the cTrader window; the cBot keeps running in a CLI
    process (source: https://help.ctrader.com/ctrader-cli/cbots/, "Launch from
@@ -752,6 +881,7 @@ Everything lives in `/opt/zfvg`, outside any git checkout:
   params/audusd/bot.cbotset
   params/xauusd/bot.cbotset  from deploy/params/xauusd.cbotset.example (gold)
   params/xauusd-overnight/bot.cbotset  from deploy/params/xauusd-overnight.cbotset.example (gold, Overnight)
+  params/xauusd-levelbreak/bot.cbotset  from deploy/params/xauusd-levelbreak.cbotset.example (gold, LevelBreak)
   log-archive/               copies of container logs saved before updates
 ```
 
@@ -759,7 +889,7 @@ Everything lives in `/opt/zfvg`, outside any git checkout:
 sudo mkdir -p /opt/zfvg
 sudo chown $USER:$USER /opt/zfvg
 cd /opt/zfvg
-mkdir -p secrets algo/current algo/previous log-archive params/eurusd params/gbpusd params/usdjpy params/audusd params/xauusd params/xauusd-overnight
+mkdir -p secrets algo/current algo/previous log-archive params/eurusd params/gbpusd params/usdjpy params/audusd params/xauusd params/xauusd-overnight params/xauusd-levelbreak
 chmod 700 secrets params
 ```
 
@@ -781,6 +911,7 @@ scp deploy/params/usdjpy.cbotset.example zfvg@SERVER_IP:/opt/zfvg/params/usdjpy/
 scp deploy/params/audusd.cbotset.example zfvg@SERVER_IP:/opt/zfvg/params/audusd/bot.cbotset
 scp deploy/params/xauusd.cbotset.example zfvg@SERVER_IP:/opt/zfvg/params/xauusd/bot.cbotset
 scp deploy/params/xauusd-overnight.cbotset.example zfvg@SERVER_IP:/opt/zfvg/params/xauusd-overnight/bot.cbotset
+scp deploy/params/xauusd-levelbreak.cbotset.example zfvg@SERVER_IP:/opt/zfvg/params/xauusd-levelbreak/bot.cbotset
 scp ZoneFvgBot.algo zfvg@SERVER_IP:/opt/zfvg/algo/current/ZoneFvgBot.algo
 ```
 
@@ -883,6 +1014,10 @@ the 00:00 Prague balance per day), `FtmoMaxLossMode=Static` (a fixed 10%
 floor, 180,000) and `FtmoGuardBufferPercent=1.0`. After passing the
 Challenge and the Verification, switch to the funded files (`xauusd`,
 `xauusd-overnight`), with a new `RiskEpochDate`, while the bot is flat.
+From spec v0.21 the two Challenge files gained the six Level lines and
+nothing else: they keep every value, 1.25% among them. **There is no
+LevelBreak Challenge file** (row BU): which instances run on a Challenge,
+and at which risk, is a separate decision of yours with its own files.
 
 ### Gold (XAUUSD)
 
@@ -891,11 +1026,15 @@ requirement PLT-010): its own container `xauusd`, parameter file
 `params/xauusd/bot.cbotset`, storage and log volumes and heartbeat check.
 From spec v0.14 its parameter file equals the forex files apart from
 `HeartbeatUrl` (its own check, so an alert names gold). From spec v0.16 it
-is the one file that is started: SessionRange, a fixed 0.75% and the
-drawdown brake. `MaxSpreadPips`,
+is the one file that is started: SessionRange with a fixed risk per trade
+(0.6% from spec v0.21, 0.75% before; the drawdown brake is off from v0.18).
+From spec v0.18 and v0.21 two more gold containers run beside it,
+`xauusd-overnight` and `xauusd-levelbreak` ("Gold as three instances" in
+section "Entry mode"). `MaxSpreadPips`,
 `MinStopPips`, `ChochMinStopPips` and `MaxVolumeUnits` are `0.0`, automatic
 (spec 7.1): at start the bot sees that XAUUSD is gold (base XAU, quote USD)
-and uses 0.40 USD of spread, 8.00 USD of stop, 3.00 USD of Choch stop and
+and uses 0.40 USD of spread, 5.00 USD of stop (spec v0.21, row BS; 8.00 USD
+until v0.20), 3.00 USD of Choch stop and
 1,000 ounces, converted with the pip size the broker reports. Two of your
 backtests reported a gold pip of 1 USD and of 0.01 USD; both give the same
 limits in price. The `start` line shows the profile, the pip size and the
@@ -903,7 +1042,10 @@ values (`profile=Gold pipSize=... maxSpreadPips=...`). A value you type
 yourself is checked: outside one tenth to ten times the automatic value in
 price (for example the old 0.4 at a pip of 0.01, which is 0.004 USD) the bot
 refuses to start and its Log line names the parameter, the pip size and the
-automatic value. (Until spec v0.13 the gold file set `MaxSpreadPips=0.4`,
+automatic value. For `MinStopPips` the accepted range is 0.50 to 50 USD of
+price from spec v0.21 (0.80 to 80 USD before); the old 8 USD typed by hand
+(8 at a pip of 1, 800 at a pip of 0.01) is still accepted and gives the
+smallest stop of before. (Until spec v0.13 the gold file set `MaxSpreadPips=0.4`,
 `MinStopPips=8.0` and `MaxVolumeUnits=1000.0` for a pip of 1 USD.)
 
 If the accepted settings differ between symbols (section "Entry mode"),
@@ -962,7 +1104,9 @@ https://help.ctrader.com/ctrader-cli/cbots/ ("Read cBot Metadata").
 Expected: the parameter list of ZoneFvgBot (EntryMode, BreakoutEntryBufferAtr,
 BreakoutStopAtr, TrendSlowEmaPeriod, BreakoutLastConfirmUtc, RangeStartNy,
 RangeEndNy, RangeLastEntryNy, RangeExitNy, RangeMinWidthAtr, RangeStopAtr,
-RangeTrendFastEma, BiasTimeFrame ... DrawObjects).
+RangeTrendFastEma, the seven Night values NightEntryNy ... NightOrderMinutes,
+the six Level values LevelLookbackDays ... LevelStopAtr, EntryModel ...
+DrawObjects).
 If it says the cBot is built for an older .NET: stop here and tell the
 developer.
 
@@ -1027,8 +1171,10 @@ docker stats --no-stream
 
 Sources: compose `up`, `ps` (https://docs.docker.com/reference/cli/docker/compose/ps/);
 https://docs.docker.com/reference/cli/docker/container/stats/
-Expected: five containers `zfvg-eurusd-1`, `zfvg-gbpusd-1`, `zfvg-usdjpy-1`,
-`zfvg-audusd-1`, `zfvg-xauusd-1`, status `Up`. Write down memory use per container.
+Expected: one container per service of the compose file, status `Up`:
+`zfvg-eurusd-1`, `zfvg-gbpusd-1`, `zfvg-usdjpy-1`, `zfvg-audusd-1`,
+`zfvg-xauusd-1` and, for gold as three instances, `zfvg-xauusd-overnight-1`
+and `zfvg-xauusd-levelbreak-1`. Write down memory use per container.
 
 12.7 Run the fault-injection tests (record, VPS column), then the four-week soak
 test (spec 12.3). Only after both, think about the Challenge (spec 15.6).
@@ -1037,7 +1183,7 @@ test (spec 12.3). Only after both, think about the Challenge (spec 15.6).
 
 | Task | Command | Source |
 |---|---|---|
-| Status of the five containers | `docker compose ps` | compose `ps` |
+| Status of the containers | `docker compose ps` | compose `ps` |
 | Last 200 log lines of one symbol | `docker compose logs --tail 200 eurusd` | compose `logs` |
 | Log lines of the last 24 hours with times | `docker compose logs --since 24h --timestamps eurusd` | compose `logs` |
 | Stop one symbol (no new trades; stops stay at the broker) | `docker compose stop eurusd` | https://docs.docker.com/reference/cli/docker/compose/stop/ |

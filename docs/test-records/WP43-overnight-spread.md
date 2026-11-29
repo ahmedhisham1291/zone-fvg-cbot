@@ -20,7 +20,7 @@ is the owner's gate; no agent fills it in.
 | Run by | (fill in) |
 | Account | FTMO Free Trial |
 | Bot version | `ZoneFvgBot 0.1.0`, commit (fill in) |
-| Overnight `start` line | `mode=Overnight`, `hash=826c617f`, `brake=off` (fill in what you see) |
+| Overnight `start` line | `mode=Overnight`, `hash=caac2d93`, `brake=off` (fill in what you see). Until WP46 the hash was `826c617f`; it changed with spec v0.21, row BS: gold's automatic smallest stop is 5 USD instead of 8 |
 | Pip size of XAUUSD (adapter start line `pipSize`) | (fill in: 1 or 0.01) |
 
 ## Automatic evidence (no owner action)

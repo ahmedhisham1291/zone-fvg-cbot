@@ -86,7 +86,7 @@ Nothing to do unless you want it closed early.
 reaches -2% of the initial capital (-2,000 USD at 100,000), the bot opens
 nothing new until 00:00 Prague time on the first day of the next month and
 cancels its pending entry orders. It counts every closed trade of the account,
-commission and swap included, so both gold instances stop together. It never
+commission and swap included, so the three gold instances stop together. It never
 closes or changes a trade: open positions run to their stop, target or timed
 exit. There is no alert and the state stays Running; signals are journaled as
 skipped with `MonthlyLossLimit`, cancelled orders with `duty=monthly-limit`.
@@ -172,18 +172,19 @@ mode").
 
 **Defaults from spec v0.16 (owner request of 2026-11-27).** A backtest needs no
 parameter typed by hand except `LadderEnabled` (`false`, the default: a fixed
-0.75% of balance per trade; `true`: the ladder). The defaults are SessionRange
+0.6% of balance per trade from spec v0.21, row BT; 0.75% in v0.16 to v0.20;
+`true`: the ladder). The defaults are SessionRange
 with `EntryModel` Fvg on gold (XAUUSD) only, all day, with the D1 trend
 filter, and the drawdown brake: while the balance is 3% or more below its peak
-since `RiskEpochDate` (the kill switch's peak), a new trade risks 0.375%
-(`DrawdownBrakePercent` 3, `DrawdownBrakeFactor` 0.5; fixed sizing only,
-the ladder and Recovery ignore it); the full 0.75% comes back as soon as the
+since `RiskEpochDate` (the kill switch's peak), a new trade risks half of
+`RiskPercent` (`DrawdownBrakePercent` 3, `DrawdownBrakeFactor` 0.5; fixed sizing only,
+the ladder and Recovery ignore it); the full percent comes back as soon as the
 balance is less than 3% below the peak. From spec v0.17 (row AY) SessionRange
 takes its side from `RangeTrendFastEma` 20: a buy when the D1 EMA(20) is above
 the D1 EMA(50), a sell when it is below, no order when they are equal
 (`RangeTrendFastEma` 0 is the close against the EMA(50) of before). The `start` line ends with
 `brake=3/0.5` (until v0.17; from v0.18 the brake is off by default and the
-line ends with `brake=off`, see "Gold as two instances" below). Every account limit is unchanged (daily budget 2%, kill
+line ends with `brake=off`, see "Gold as three instances" below). Every account limit is unchanged (daily budget 2%, kill
 switch 8%). Only the XAUUSD instance is started with these files; no
 currency-pair instance runs SessionRange. Before the Challenge, on a demo or
 FTMO Free Trial account: the stop-order record (PLT-011), the live gold
@@ -206,34 +207,82 @@ This matters most for SessionRange (spec 3.8): its position is closed at
 SessionRange mode. If the instance starts in another mode while a
 SessionRange position (label with `RH-` or `RL-`) is open, the position
 keeps its stop loss, its take profit and the Friday close, but nothing
-closes it at 16:30 New York.
+closes it at 16:30 New York. For a LevelBreak position (label with `LH-` or
+`LL-`) and an Overnight position (`ON-`) it matters more: no instance of
+another mode touches it at all, not at its timed exit and not on Friday
+evening ("Gold as three instances" below).
 
-**Gold as two instances (spec v0.18, rows AZ to BE).** From spec v0.18 gold
-runs as two cBot instances on the same XAUUSD account, each with its own file:
-`deploy/params/xauusd.cbotset.example` (`EntryMode=SessionRange`,
-`RiskPercent=0.75`) and `deploy/params/xauusd-overnight.cbotset.example`
-(`EntryMode=Overnight`, `RiskPercent=1.0`). The Overnight instance places a
-buy stop just above the price at 18:15 New York on Monday to Thursday
-evenings (the close of the 18:15 bar plus the spread plus 0.03 x ATR(M15)),
-for 60 minutes; its stop is one daily ATR below the entry, its safety target
-5R above (the `MaxStopAtr` limit of the other modes does not apply to it;
-the 8 USD smallest stop does); an open Overnight position is closed at 02:45
-New York. Its labels
-carry `ON-yyyyMMdd`. Neither instance cancels, closes, modifies or
-time-exits the other's order or position, also after a restart; the
-emergency guard is the one exception: it closes every bot trade of the
-account. Each instance still refuses an entry while any bot order or
-position is open on XAUUSD, so the two can never hold a position at the
-same time. **The account limits are shared:** the 2% daily budget, the 8%
-kill switch, the monthly loss limit and the FTMO guard count the trades of
-both instances, so a loss of one instance can stop the other's next entry.
-Give each instance its own heartbeat address. Do not stop one of the two
-while it has an order or a position: the other does not close it at its
-timed exit or on Friday evening. The drawdown brake is off by default from
-v0.18 (`DrawdownBrakePercent` 0, row BC; the `start` line ends with
-`brake=off`); `DrawdownBrakePercent=3` switches it on again. Before the
-Overnight instance trades on the Challenge account, its cost gate (row BD)
-must be passed on the Free Trial: `docs/test-records/WP43-overnight-spread.md`.
+**Gold as three instances (spec v0.18, rows AZ to BE; spec v0.21, rows BO to
+BW).** Gold runs as three cBot instances on the same XAUUSD account, each
+with its own file, heartbeat address, log and Telegram messages:
+
+| Instance | File | `RiskPercent` | Labels | Order | Timed exit |
+|---|---|---|---|---|---|
+| SessionRange | `deploy/params/xauusd.cbotset.example` | 0.6 | `RH-yyyyMMdd`, `RL-yyyyMMdd` | after 03:00 New York, until 12:00 New York | 16:30 New York |
+| LevelBreak | `deploy/params/xauusd-levelbreak.cbotset.example` | 0.6 | `LH-yyyyMMdd`, `LL-yyyyMMdd` | at 18:15 New York the evening before, until 12:00 New York | 16:30 New York |
+| Overnight | `deploy/params/xauusd-overnight.cbotset.example` | 0.5 | `ON-yyyyMMdd` | at 18:15 New York on Monday to Thursday evenings, for 60 minutes | 02:45 New York |
+
+(Until spec v0.20: two instances, SessionRange at 0.75% and Overnight at
+1.0%.)
+
+The Overnight instance places a buy stop just above the price (the close of
+the 18:15 bar plus the spread plus 0.03 x ATR(M15)); its stop is one daily
+ATR below the entry, its safety target 5R above. The LevelBreak instance
+decides once per trading day: with the D1 EMA(20) above the D1 EMA(50) a buy
+stop at the highest high of the last 20 closed D1 bars, with the EMA(20)
+below a sell stop at their lowest low; its stop is 2 x ATR(H4) from the
+entry, its target twice that distance. On most days the level is far from
+price and the LevelBreak order rests until 12:00 New York without filling:
+that is normal (in the research about one order in six became a trade). An
+order that a news window or the Friday rule ends early is not placed again
+that day. The `MaxStopAtr` limit of the other modes does not apply to the
+Overnight and the LevelBreak stop; the smallest stop does (5 USD for gold
+from spec v0.21, row BS; 8 USD before).
+
+**Each instance holds its own one trade (row BP).** The bot trades of the
+symbol fall into three families by the id in the label: LevelBreak (`LH-`,
+`LL-`), Overnight (`ON-`) and every other bot trade. An instance refuses an
+entry as `SymbolBusy` only while an order or a position **of its own
+family** is open on XAUUSD, so the three instances can each have one order
+or position at the same time (SessionRange and Overnight never overlap by
+their hours, so at most two positions are open at once). No instance
+cancels, closes, modifies or time-exits a trade of another family, also
+after a restart; the emergency guard is the one exception: it closes every
+bot trade of the account. The limit of two entries per symbol and day
+(`MaxEntriesPerSymbolPerDay`) counts the instance's own family too. Never
+start two instances with the same `EntryMode` on XAUUSD: they would share
+one slot and manage each other's trades.
+
+**The account limits are shared (row BQ):** the 2% daily budget, the 2%
+monthly loss limit, the 8% kill switch, the FTMO guard and the limit of six
+entries per account and day count the trades of all three instances. The
+three files risk 0.6 + 0.6 + 0.5 = 1.7% together at most, inside the daily
+budget; after a loss on the same Prague day the budget can refuse an
+instance's order while another holds one (`skip=DailyBudgetExceeded` in the
+`signal` line). That is the shared limit at work, not a fault. A resting
+LevelBreak order counts with its full risk until it ends.
+
+Give each instance its own heartbeat address. Do not stop one of the three
+while it has an order or a position, and do not start it in another mode:
+no other instance closes its position at the timed exit or on Friday
+evening; it would keep only its stop loss and take profit at the broker.
+Avoid restarting the LevelBreak instance on Sunday evening between 18:15 New
+York and 00:00 UTC: a start or reconnect on a Sunday (UTC) runs the weekend
+close of recovery, which cancels the order just placed for Monday, and
+Monday then has no LevelBreak order. The drawdown brake is off by default
+from v0.18 (`DrawdownBrakePercent` 0, row BC; the `start` line ends with
+`brake=off`); `DrawdownBrakePercent=3` switches it on again.
+
+**Before a funded or Challenge account (row BW).** The three instances run
+on the FTMO Free Trial first, for the weeks of row AX. During those weeks
+fill in `docs/test-records/WP46-three-instances.md` (at least ten trading
+days: per day and instance the order or the skip reason, and whether any
+instance touched another's trade). The stop-order record (PLT-011) and the
+cost gate of the Overnight instance (row BD,
+`docs/test-records/WP43-overnight-spread.md`) apply as before. A backtest
+cannot replace these weeks: it runs one instance at a time and has no news
+history, while the live news filter ends some orders early
+(`docs/backtest-howto.md`, Part 5b).
 
 ## 6. Weekly checks (Saturday)
 
@@ -333,4 +382,8 @@ funded (FTMO Instant) files except six lines: both risk **1.25%** per trade
 USD before either floor). The daily budget (2%) and the kill switch (8%)
 are unchanged. After passing, switch to the funded files (`xauusd`,
 `xauusd-overnight`) and set `RiskEpochDate` to the funded account's first
-day, only while the bot is flat (section 5).
+day, only while the bot is flat (section 5). From spec v0.21 the two
+Challenge files carry the six Level lines and are otherwise unchanged
+(1.25% among their values). There is no LevelBreak Challenge file (row BU):
+whether a LevelBreak instance runs on a Challenge, and at which risk, is a
+separate decision of yours with its own file.
