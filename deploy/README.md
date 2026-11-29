@@ -404,17 +404,19 @@ order of the bot. Why:
   stop loss, its take profit and the Friday close, but it is **not** closed
   at 16:30 New York. So do not change `EntryMode` while the instance has an
   order or a position.
-- From spec v0.21 (row BP) this is stricter for the three gold instances.
-  An instance acts only on the trades of its own family: a LevelBreak
-  instance on labels with `LH-` or `LL-`, an Overnight instance on labels
-  with `ON-`, an instance of any other mode on every other bot trade. A
-  LevelBreak or Overnight order or position that is left behind when its
-  instance is stopped or started in another mode is touched by no instance:
-  not cancelled, not closed at its timed exit (`LevelExitNy`, `NightExitNy`)
-  and not closed on Friday evening. It keeps its stop loss and take profit
-  at the broker, it still counts in the daily budget of every instance, and
-  only the emergency guard closes it. Close or cancel it by hand in the
-  cTrader app if its instance will not run again in that mode.
+- From spec v0.21 (row BP) this is stricter where LevelBreak or Overnight
+  is involved. An instance acts only on the trades of its own family: a
+  LevelBreak instance on labels with `LH-` or `LL-`, an Overnight instance
+  on labels with `ON-`, an instance of any other mode on every other bot
+  trade. So an order or position that is left behind when its instance is
+  stopped, or started in a mode of another family (LevelBreak or Overnight
+  changed to anything else, or anything else changed to LevelBreak or
+  Overnight), is touched by no instance: not cancelled, not closed at its
+  timed exit (`RangeExitNy`, `LevelExitNy`, `NightExitNy`) and not closed
+  on Friday evening. It keeps its stop loss and take profit at the broker,
+  it still counts in the daily budget of every instance, and only the
+  emergency guard closes it. Close or cancel it by hand in the cTrader app
+  if its instance will not run again in that mode.
 
 **Before Breakout mode trades on the Challenge account.** Two records must
 be run and signed by you on a demo or FTMO Free Trial account first
