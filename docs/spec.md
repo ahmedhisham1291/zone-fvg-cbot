@@ -1,6 +1,6 @@
 # Zone + FVG cBot: Technical Specification
 
-Version 0.20 · 27 November 2026 (owner decision of 27 November 2026, "Yup": the account becomes an FTMO Instant account of 100,000 USD, rows BG to BM, section 15.8. v0.19 of the same day, "And add -2% monthly stop as you mentioned before": a monthly loss limit, row BF. v0.18 of the same day, "Sure": a fourth entry mode, Overnight, for a second gold instance, and the drawdown brake off by default, rows AZ to BE. v0.17 of the same day, "Yup do this": SessionRange decides its direction from the D1 EMA(20) against the D1 EMA(50), row AY. v0.16 of the same day: SessionRange on gold becomes the default setup, with a fixed 0.75% risk per trade and a drawdown brake, rows AS to AX. v0.15 of 26 November 2026, owner request of 26 November 2026: an offline backtest lab that runs the bot's own core over about six years of downloaded history in CI, searches entry settings and compares money-management plans against a target of about 1% a month, section 12.5, rows AH to AR; the trading rules do not change. v0.14 of 24 November 2026, v0.13 of the same day, with the owner's request of 24 November 2026: new defaults, so that a backtest needs no manual setting except `LadderEnabled`, and an automatic per-symbol profile for the values that differ between the currency pairs and gold, rows AA to AG. v0.13: the Recovery plan uses eight positions with step columns, starts from 1% of initial capital per losing run and resets after eight losses, section 4.1.1)
+Version 0.21 · 29 November 2026 (owner request of 29 November 2026, in Arabic, "change the bot with the new things and make it with the lowest risk": a fifth entry mode, LevelBreak, for a third gold instance, one trade slot for each instance, gold's smallest stop at 5 USD, and risk 0.6% / 0.6% / 0.5%, rows BO to BW, section 3.11. v0.20 of 27 November 2026, owner decision of that day, "Yup": the account becomes an FTMO Instant account of 100,000 USD, rows BG to BM, section 15.8. v0.19 of the same day, "And add -2% monthly stop as you mentioned before": a monthly loss limit, row BF. v0.18 of the same day, "Sure": a fourth entry mode, Overnight, for a second gold instance, and the drawdown brake off by default, rows AZ to BE. v0.17 of the same day, "Yup do this": SessionRange decides its direction from the D1 EMA(20) against the D1 EMA(50), row AY. v0.16 of the same day: SessionRange on gold becomes the default setup, with a fixed 0.75% risk per trade and a drawdown brake, rows AS to AX. v0.15 of 26 November 2026, owner request of 26 November 2026: an offline backtest lab that runs the bot's own core over about six years of downloaded history in CI, searches entry settings and compares money-management plans against a target of about 1% a month, section 12.5, rows AH to AR; the trading rules do not change. v0.14 of 24 November 2026, v0.13 of the same day, with the owner's request of 24 November 2026: new defaults, so that a backtest needs no manual setting except `LadderEnabled`, and an automatic per-symbol profile for the values that differ between the currency pairs and gold, rows AA to AG. v0.13: the Recovery plan uses eight positions with step columns, starts from 1% of initial capital per losing run and resets after eight losses, section 4.1.1)
 
 ## 0. What changed in v0.2
 
@@ -171,6 +171,22 @@ FTMO Instant's rules as read on FTMO's Trading Objectives page on 27 November 20
 | BM. Files and guides | The parameter files carry `InitialCapital=100000.0`, `FtmoDailyLossPercent=3.0`, `FtmoMaxLossPercent=10.0`, `FtmoMaxLossMode=TrailingBalance`, `FtmoGuardBufferPercent=0.5`, `ConsistencyMaxPercent=30.0` and `RewardPeriodStartDate=` (empty). The backtest guide's starting capital becomes 100,000 | 7, 10.2, 12.1 |
 | BN. 2-Step Challenge files (owner request of 27 November 2026, "Yup") | Two more example files for the owner's FTMO 2-Step Challenge, 200,000 USD: `deploy/params/xauusd-challenge2step.cbotset.example` (SessionRange) and `deploy/params/xauusd-overnight-challenge2step.cbotset.example` (Overnight). They equal the corresponding Instant files except `InitialCapital=200000.0`, `FtmoDailyLossPercent=5.0`, `FtmoMaxLossMode=Static`, `FtmoGuardBufferPercent=1.0`, `RiskPercent=1.25` in both and `MonthlyLossLimitPercent=0.0` in both. Evidence (search's simulation, starts every two weeks June 2020 to June 2025): 1.25% on both strategies without the monthly limit passed both phases in every start, median about 11.5 months; 1.5% failed 4%, 2.0% failed 9%. After passing, the owner returns to the funded settings | 7, 10.2, 15 |
 
+**Changes in v0.21 (owner request of 29 November 2026, verbatim: "عدل البوت ب الحاجات الجديده وخليها ب ااقل ريسك ووريلي ااقدر اخلص التحدي خطوتين في وقت قد ايه", in English: change the bot with the new things, make it with the lowest risk, and show me how long the two-step Challenge takes. It answers the orchestrating session's proposal of the same day: a third gold strategy, one trade for each instance, gold's smallest stop at 5 USD, and the gentler of two risk plans)**
+
+Evidence (`research/gold-2026-11-29/REPORT-2026-11-29.md`; the owner's FTMO gold minute bars, 6 May 2020 to 22 November 2026, development years to October 2024; the bot's Friday rule for resting orders, the 16:30 exit and a smallest stop of 5 USD applied). A screen of 4,318 rule variants in 17 families: breaks of the high or low of several days were the family most often profitable in development (62% of 622 variants); 26 of 3,950 variants had a t-value of 2.5 or more, about what luck gives for so many tries. LevelBreak alone (3.11): without a news calendar, as a cTrader backtest runs today, 256 trades, 57% winners, +47.5R, largest drawdown 8.0R, +20.0R in development and +27.5R in the holdout; with the orders ended 30 minutes before the usual red USD releases (a stand-in calendar: the repository has no news history yet, 6.4), 211 trades, +40.4R, drawdown 8.7R, +12.5R in development (t-value 1.3) and +27.9R in the holdout, buys +36.1R and sells +4.3R, +37.5R with costs +50%; all 60 neighbouring settings were profitable in both periods. SessionRange with the same rules: +60.9R without a calendar and +47.0R with the stand-in calendar; with a smallest stop of 8 USD instead of 5 it loses 19 trades of 2021 to 2024 that made +8.5R. Plans with the daily budget of 2% and the monthly limit of 2%, stand-in calendar: SessionRange 0.75% + Overnight 1.0% (v0.20) +0.73% a month (+0.53% in development), largest drawdown 7.2%, worst day −1.8%, worst calendar year −0.1%; SessionRange 0.6% + LevelBreak 0.6% + Overnight 0.5%: +0.83% a month (+0.51% in development), largest drawdown 6.9%, worst day −1.4%, every calendar year positive (worst +2.2%), and +0.69% a month with 8.0% at costs +50%. Without a calendar the two plans make +0.86% and +0.99% a month. **The first figures given to the owner on 29 November (0.91% and 1.07% a month, drawdowns 6.1% and 5.3%) left out the Friday rule, the news rule and the 16:30 exit; the figures here replace them, and the owner was told the same day.** LevelBreak was picked from thousands of tries and its development evidence is weak; the Free Trial weeks of row AX are the clean test. The target of about 1% a month is not reached at this risk.
+
+| Topic | Decision | Section |
+|---|---|---|
+| BO. LevelBreak mode | A fifth `EntryMode`, `LevelBreak`, described in 3.11: a stop order at the highest high (D1 uptrend) or the lowest low (D1 downtrend) of the last 20 closed D1 bars, placed after the daily reopening and alive to 12:00 New York, stop 2 x ATR(H4), target 2R, closed at 16:30 New York. It runs as a **third XAUUSD instance** beside the SessionRange and the Overnight instance, with its own parameter file. `EntryModel` must be Fvg (the refusal of Choch with another mode stays) | 3.11, 7 |
+| BP. One trade slot for each instance | The check "no existing bot position or pending order on the symbol" (5.1) counts only the instance's own trades. The bot trades of a symbol fall into three families by the signal id in their label: LevelBreak ids (`LH-`, `LL-`), Overnight ids (`ON-`), and every other bot trade (a label that cannot be read counts as other). A LevelBreak instance owns the first family, an Overnight instance the second, an instance of any other mode the third. So the three gold instances can each hold one order or position at the same time, and two instances of the same mode still share one slot. This replaces the proposal of row BA that an overlap skips the later entry. Every action of an instance (cancel, close, modify, timed exit, recovery, replay) is limited to its own family, as row BA set for two families | 3.3, 5.1, 5.3, 8.3 |
+| BQ. What stays account-wide | The daily risk budget, the monthly loss limit, the kill switch, the emergency guard and the breaker "entries per account per day" count every bot trade of the account as before, and the emergency close is not limited to a family. With the files of row BU the three instances can be at risk together with at most 1.7% of initial capital (0.6 + 0.6 + 0.5), inside the 2% daily budget, which is checked before every order with every open position and pending order of the account counted (RSK-006). By their hours the SessionRange and the Overnight instance are never in a trade together, so at most two positions are open at once | 4.2, 4.3 |
+| BR. Entries per symbol per day | The breaker "entries per symbol per day" (2) counts the instance's own family (row BP); "entries per account per day" (6) is unchanged. Reason: three instances give up to three entries on gold in one CE(S)T day, and up to five in the weeks in which the United States and Europe are on different daylight-saving time, when the next trading day's orders are placed at 23:15 CE(S)T. One instance still stops after two entries of its own in a day | 4.3 |
+| BS. Gold's smallest stop | The automatic `MinStopPips` of gold becomes **5.00 USD** of price (8.00 until v0.20); a value set by hand must lie from 0.50 to 50 USD. Reason: the SessionRange stop is 1 x ATR(H4) plus the spread, which was between 5.56 and 8 USD for 19 trades of 2021 to 2024 (evidence above); with 5 USD no trade of the research is skipped. The cost check of 3.6 (10% of the stop distance) is unchanged and still bounds a small stop. The parameter hash of a gold configuration with an automatic `MinStopPips` changes, because its text carries the profile's value; no other hash changes | 3.6, 7.1 |
+| BT. Risk: the lowest of the two plans | `RiskPercent` 0.6 for SessionRange (the cBot default, 0.75 until v0.20), 0.6 for LevelBreak and 0.5 for Overnight (1.0 until v0.20), each in its parameter file. Sizing stays the fixed risk (`LadderEnabled` false, brake off). The daily budget (2%), the monthly limit (2%), the kill switch (8%) and the FTMO guard values are unchanged | 4.1, 7 |
+| BU. Files | `deploy/params/xauusd.cbotset.example` (SessionRange, 0.6), `xauusd-overnight.cbotset.example` (0.5) and a new `xauusd-levelbreak.cbotset.example` (`EntryMode=LevelBreak`, 0.6); every file under `deploy/params/` gains the six Level lines, and the four currency-pair example files follow the cBot default (0.6). **The two 2-Step Challenge files of row BN keep every value (1.25% among them) and gain only the Level lines; no LevelBreak Challenge file is made in this version.** At the lowest risk the simulation needs a median of 23 months for both phases (7 to 43), and the owner answered on 29 November that the Challenge has to be finished in less than a year, so the Challenge plan is a separate owner decision with its own files | 7, 10.2, 15 |
+| BV. News and Friday | A LevelBreak order follows the rules of every order: it ends before a news window (6.1) and, on a Friday, at `FridayNoEntryUtc`. An order that a news window ends is not placed again that day, in this mode as in SessionRange. **Proposal for a later version, not built:** placing the day's order again after the window when price has not reached its level. On the stand-in calendar that would have kept about 13R of the 14R the news rule costs SessionRange and changed nothing for LevelBreak; it needs real calendar history (6.4) before it is decided | 3.8, 3.11, 6.1 |
+| BW. Gates | Unchanged: the three instances go to a funded or Challenge account only after the Free Trial weeks of row AX, the stop-order record of PLT-011 and the cost gate of row BD. The owner's backtests of 12.1 run one instance at a time; they have no news history, so they show the "without a calendar" figures | 12.1, 13.4 |
+
 ## 1. Purpose and scope
 
 A cTrader cBot that trades four forex pairs and gold (XAUUSD) in the direction of the higher-timeframe trend, with one of three entry modes per instance (section 3). **Breakout** (the default from v0.10 to v0.13) enters with a stop order after an M15 bar closes beyond the previous day's range. **ZoneFvg** waits for price to return to a higher-timeframe supply or demand zone, then enters on a lower-timeframe fair value gap (FVG), or, with `EntryModel` = Choch (v0.11), on the retest of a lower-timeframe change of character (section 3.9). From v0.14 the default is ZoneFvg with the Choch model, all day, with the D1 trend filter (row AA).
@@ -228,6 +244,8 @@ All rules are evaluated on **closed bars only**. Long rules are shown; short rul
 **Entry model of the ZoneFvg mode (v0.11, added on 23 November 2026).** Inside ZoneFvg mode, `EntryModel` chooses the trigger at a touched zone: `Fvg` (3.4 and 3.5, the default) or `Choch` (3.9). Zone detection (3.2), the two layers (3.3) and everything from section 4 on are shared; 3.9 lists what differs.
 
 **SessionRange mode (added on 23 November 2026).** A third mode, described in 3.8. What the paragraph above says about both modes holds for it too; sections 3.2, 3.4, 3.5 and 3.7 do not describe it.
+
+**Overnight (v0.18) and LevelBreak (v0.21).** A fourth and a fifth mode, described in 3.10 and 3.11, each run as a further XAUUSD instance. What the paragraph above says holds for them too, with the exceptions their sections name.
 
 **Indicator definitions (v0.8).** Every indicator depends only on a fixed window of recent bars, so a restarted bot reproduces the same values exactly.
 
@@ -306,7 +324,7 @@ Naming the three most recently closed M15 bars c3, c2, c1 (c1 is the newest):
 ### 3.6 Signal is skipped when
 
 - It is not live: its confirmation bar closed more than one bar ago (for example, it was found during a restart replay).
-- Stop distance is under `MinStopPips` (12 pips for the forex pairs, 8.00 USD of price for gold, from the symbol profile of 7.1; v0.13 wrote gold's value as 8 pips for a pip of 1 USD, and earlier versions as 800 for a pip of 0.01 USD) or over 2.0 x ATR(H4).
+- Stop distance is under `MinStopPips` (12 pips for the forex pairs, 5.00 USD of price for gold from v0.21, row BS, from the symbol profile of 7.1; 8.00 USD in v0.14 to v0.20; v0.13 wrote gold's value as 8 pips for a pip of 1 USD, and earlier versions as 800 for a pip of 0.01 USD) or over 2.0 x ATR(H4).
 - **Cost check fails:** spread plus round-trip commission, in pips, is more than `CostToRiskMax` (10%) of the stop distance.
 - An active supply zone sits between entry and 1.5R above entry (ZoneFvg mode).
 - The news filter blocks it (section 6).
@@ -317,6 +335,8 @@ Every skip is logged with its reason.
 In Breakout mode the two zone checks (the gap of at least 3 x the spread from 3.4, and the room to an opposing zone) do not apply, and section 3.7 adds two of its own. The stop bounds and the cost check apply as written.
 
 With the Choch entry model (3.9) the gap check and the room check do not apply either; the reward check of 3.9 takes the place of the room check, and the smallest stop is `ChochMinStopPips`.
+
+In Overnight mode (3.10) and in LevelBreak mode (3.11) the two zone checks do not apply and the largest stop (2.0 x ATR(H4)) is not checked; the smallest stop and the cost check apply as written.
 
 ### 3.7 Breakout mode (v0.10)
 
@@ -389,9 +409,11 @@ Chosen with `EntryMode` = SessionRange. It follows the D1 trend into a break of 
 
 **Skipped when** (besides the checks of 3.6 that apply): price has already reached the entry when the order is about to be placed.
 
-**What stays the same.** One position or pending order per symbol, sizing and the ladder, every account limit and circuit breaker, the session and Friday rules, the news windows, idempotent placement, recovery, Friday close, alerts and the simulation tools.
+**What stays the same.** One position or pending order per symbol for the instance (row BP from v0.21), sizing and the ladder, every account limit and circuit breaker, the session and Friday rules, the news windows, idempotent placement, recovery, Friday close, alerts and the simulation tools.
 
 **What the search measured.** Gold, 6 May 2020 to 22 November 2026, with the rules of this section, gold's smallest stop of 8 USD, an assumed spread of 0.30 USD and no news filter: 202 trades, 55% winners, +0.28R per trade, +56R, largest drawdown 9.4R; +12R in the development years (to October 2024) and +44R in the holdout. With cTrader's own way of filling orders in a backtest the total is +44R. The live bot will differ again: the news filter shortens orders on days with news, and spreads vary.
+
+**Measured again for v0.21** (29 November 2026: the 20/50 direction of row AY, the Friday rule for the order, the 16:30 exit, a smallest stop of 5 USD): 230 trades, +60.9R, largest drawdown 7.1R, +19.9R in development and +41.0R in the holdout. With the order ended 30 minutes before the usual red USD releases (a stand-in calendar): 206 trades, +47.0R, largest drawdown 6.1R, +17.7R and +29.3R.
 
 ### 3.9 CHoCH entry model (v0.11, owner's answers of 23 November 2026)
 
@@ -449,9 +471,45 @@ Chosen with `EntryMode` = Overnight. Buys only. Meant for XAUUSD alone, as a sec
 
 **Signal id.** `ON-yyyyMMdd`, from the date that names the trading day. It takes the place of the zone id in the label (5.2), in recovery (8.3), in the journal and in the trade log.
 
-**Skipped when** (besides the checks of 3.6 that apply): price has already reached the entry when the order is about to be placed; the spread check of 3.7. **Not checked for this mode (decision of 27 November 2026, WP43):** the largest-stop check of 3.6 (stop above 2 x ATR(H4)); the 1 x ATR(D1) stop is a safety stop that is sized into the risk, and the research had no such cap. The smallest stop (`MinStopPips`, automatic 8 USD on gold) still applies.
+**Skipped when** (besides the checks of 3.6 that apply): price has already reached the entry when the order is about to be placed; the spread check of 3.7. **Not checked for this mode (decision of 27 November 2026, WP43):** the largest-stop check of 3.6 (stop above 2 x ATR(H4)); the 1 x ATR(D1) stop is a safety stop that is sized into the risk, and the research had no such cap. The smallest stop (`MinStopPips`, automatic 5 USD on gold from v0.21, 8 USD before) still applies.
 
-**What stays the same.** One position or pending order per symbol for the instance (row BA), sizing, every account limit and circuit breaker, the news windows, idempotent placement, recovery, alerts and the simulation tools.
+**What stays the same.** One position or pending order per symbol for the instance (rows BA and BP), sizing, every account limit and circuit breaker, the news windows, idempotent placement, recovery, alerts and the simulation tools.
+
+### 3.11 LevelBreak mode (v0.21, owner request of 29 November 2026)
+
+Chosen with `EntryMode` = LevelBreak. It follows the D1 trend into a break of the highest high or the lowest low of the last `LevelLookbackDays` (20) days. Meant for XAUUSD alone, as a third instance beside SessionRange and Overnight (rows BO and BP). The reason for the mode is the search of 29 November 2026 (`research/gold-2026-11-29/REPORT-2026-11-29.md`). For this bot it is unproven until section 12 says otherwise.
+
+**Trading day and New York time** as in 3.8. A trading day that ends on a Saturday or a Sunday gives no signal. The times of this mode are read in the order of the trading day: 18:15 comes one and a quarter hours after its start, 12:00 nineteen hours and 16:30 twenty-three and a half hours after it.
+
+**Evaluation.** Once per trading day: at the first closed M15 bar of that trading day whose close time is at or after `LevelStartNy` (18:15). A setup exists only if all of these hold; otherwise the trading day gives no signal:
+
+- that close time is before `LevelLastEntryNy` (12:00);
+- the last `LevelLookbackDays` closed D1 bars exist;
+- the direction is long or short: long when D1 EMA(`LevelTrendFastEma`, 20) is above D1 EMA(`BiasEmaPeriod`, 50) on the last closed D1 bar, short when it is below; equal, or an EMA that is not yet available, gives no setup. The EMAs are the bot's own D1 EMAs, computed as for 3.1 (as in row AY). The bias of 3.1 is not used by this mode;
+- ATR(H4) of the last closed H4 bar exists.
+
+**The levels.** The level high is the highest high and the level low the lowest low of the last `LevelLookbackDays` closed D1 bars at the evaluation. The D1 bar of the trading day that has just begun is forming and is not read.
+
+**Order levels.** With a long direction: a buy stop at the level high. With a short direction: a sell stop at the level low. Only the side of the direction is traded.
+
+- **Stop:** `LevelStopAtr` (2.0) x ATR(H4) from the entry.
+- **Target:** `RewardRisk` (2.0) x stop distance.
+- **Spread:** as in 3.7.
+- **Order expiry:** `LevelLastEntryNy` of the trading day. On a Friday it is not later than `FridayNoEntryUtc`. A news window shortens it as for every order (section 6); the order is not placed again after the window (row BV).
+
+**One signal per trading day.** After the evaluation, whatever it gave and whatever becomes of its order, the trading day gives no further signal. There is no void rule: the other level is not watched.
+
+**Timed exit.** At the first closed M15 bar whose close time is at or after `LevelExitNy` (16:30) on the date in the position's signal id, an open position of this mode is closed at market, with the rules of 3.8 "Timed exit" and "Reported trading hours". The Friday close of 5.5 applies too; on a Friday it comes first.
+
+**Signal id.** `LH-yyyyMMdd` for a buy at the level high and `LL-yyyyMMdd` for a sell at the level low, from the date that names the trading day. It takes the place of the zone id in the label (5.2), in recovery (8.3), in the journal and in the trade log.
+
+**Skipped when** (besides the checks of 3.6 that apply): price has already reached the entry when the order is about to be placed. **Not checked for this mode:** the largest-stop check of 3.6. The stop is the mode's own `LevelStopAtr` x ATR(H4), and with the spread that the execution layer adds it would always be above 2.0 x ATR(H4). The smallest stop (`MinStopPips`) and the cost check apply.
+
+**A resting order.** On most days the level is far from price and the order rests until its expiry without filling: in the research 1,638 orders gave 256 trades. While it rests it counts with its full risk in the daily risk budget (RSK-006), as every pending order does. The research counted it the same way.
+
+**What stays the same.** One position or pending order per symbol for the instance (row BP), sizing, every account limit and circuit breaker, the session and Friday rules, the news windows, idempotent placement, recovery, Friday close, alerts and the simulation tools.
+
+**What the search measured.** Gold, 6 May 2020 to 22 November 2026, with the rules of this section, an assumed spread of 0.30 USD and no news filter: 256 trades, 57% winners, +0.19R per trade, +47.5R, largest drawdown 8.0R; +20.0R in the development years (to October 2024) and +27.5R in the holdout; buys +41.4R, sells +6.1R; 208 trades ended at the timed exit, 39 at the stop and 9 at the target. With the order ended 30 minutes before the usual red USD releases (a stand-in calendar): 211 trades, +40.4R, largest drawdown 8.7R, +12.5R and +27.9R. The live bot will differ again: real news days and live spreads.
 
 ## 4. Risk and position sizing
 
@@ -645,7 +703,7 @@ Protection against code errors rather than market risk.
 
 | Check | Default | Action |
 |---|---|---|
-| Entries per symbol per day | 2 | Skip further signals |
+| Entries per symbol per day, counted over the instance's own family from v0.21 (row BR; over every bot trade of the symbol before) | 2 | Skip further signals |
 | Entries per account per day | 6 | Skip further signals |
 | Order requests per instance per hour | 20 | Halt |
 | Order requests per instance per day | 100 | Halt. Five instances stay far below FTMO's 2,000-a-day limit |
@@ -692,7 +750,7 @@ plan to work as the owner described.
 - Time is inside `SessionStartUtc` to `SessionEndUtc` (00:00 to 24:00, all day, by default from v0.14; 07:00 to 17:00 UTC for the Fvg model and Breakout), and before `FridayNoEntryUtc` (12:00) on Fridays.
 - Current spread is at most `MaxSpreadPips` (1.5 pips for the forex pairs, 0.40 USD of price for gold, from the symbol profile of 7.1).
 - The symbol's market is open.
-- No existing bot position or pending order on the symbol.
+- No existing bot position or pending order of the instance's own family on the symbol (row BP, v0.21; until v0.20 every bot trade of the symbol counted).
 - Not inside a news window; calendar data is valid (section 6).
 - Bot state is Running (not Recovering or Halted).
 
@@ -814,7 +872,7 @@ In Breakout mode (v0.10) the zone and gap parameters produce no signals (SwingSt
 
 | Parameter | Default | Role | Test range |
 |---|---|---|---|
-| EntryMode (new in 0.10) | SessionRange (ZoneFvg in v0.14 and v0.15, Breakout until v0.13; rows AA, AS) | Entry mode of the instance: Breakout, ZoneFvg, SessionRange or Overnight (section 3; Overnight from v0.18, row AZ) | Both are backtested |
+| EntryMode (new in 0.10) | SessionRange (ZoneFvg in v0.14 and v0.15, Breakout until v0.13; rows AA, AS) | Entry mode of the instance: Breakout, ZoneFvg, SessionRange, Overnight or LevelBreak (section 3; Overnight from v0.18, row AZ; LevelBreak from v0.21, row BO) | Both are backtested |
 | EntryModel (new in 0.11) | Fvg (Choch in v0.14 and v0.15, Fvg until v0.13; rows AA, AS) | Trigger in ZoneFvg mode: Fvg or Choch (3.9). Choch with another EntryMode is refused, so Breakout and SessionRange need Fvg | Both are backtested |
 | RequireSweep (new in 0.11) | false | Choch: a sweep of an M15 swing must come before the change of character | Test false and true |
 | ChochWindowBars (new in 0.11) | 32 (proposal) | Choch: M15 bars after the touch in which the change of character must come | Fixed |
@@ -842,12 +900,12 @@ In Breakout mode (v0.10) the zone and gap parameters produce no signals (SwingSt
 | EntryLevelPct | 50 | Entry depth into the gap | Test 0, 50, 100 |
 | EntryExpiryBars | 8 | Limit order life | Fixed |
 | StopBufferAtr | 0.1 | Stop buffer | Fixed |
-| MinStopPips | 0 = automatic (7.1): 12 pips for the forex pairs (was 8), 8.00 USD of price for gold (v0.13 wrote 8 for a pip of 1 USD, earlier versions 800 for a pip of 0.01 USD) | Smallest allowed stop | Per symbol |
+| MinStopPips | 0 = automatic (7.1): 12 pips for the forex pairs (was 8), 5.00 USD of price for gold (row BS; 8.00 USD in v0.14 to v0.20; v0.13 wrote 8 for a pip of 1 USD, earlier versions 800 for a pip of 0.01 USD) | Smallest allowed stop | Per symbol |
 | MaxStopAtr | 2.0 | Largest allowed stop (x ATR H4) | Fixed |
 | RewardRisk | 2.0 | Target in R | **Optimise** 1.5 to 3.0, step 0.5 |
 | MinRoomR | 1.5 | Clear space to opposing zone | Fixed |
 | CostToRiskMax (new) | 0.10 | Costs as a share of stop distance | Fixed |
-| RiskPercent | 0.75 (0.5 until v0.15; row AT) | Risk per trade; with `LadderEnabled` = false (the default from v0.14) every trade uses it, halved by the drawdown brake (4.1) | Fixed |
+| RiskPercent | 0.6 (row BT; 0.75 in v0.16 to v0.20, 0.5 until v0.15) | Risk per trade; with `LadderEnabled` = false (the default from v0.14) every trade uses it, halved by the drawdown brake (4.1) | Fixed |
 | DrawdownBrakePercent (new in 0.16) | 0 (3 in v0.16 and v0.17; row BC) | Drawdown brake of 4.1: distance below the peak balance, in percent of the peak, from which fixed sizing uses `RiskPercent` x `DrawdownBrakeFactor`; 0 = off. At least 0 and below `MaxDrawdownPercent` | Fixed |
 | DrawdownBrakeFactor (new in 0.16) | 0.5 | Drawdown brake: multiplier of `RiskPercent` while braked; greater than 0 and at most 1 | Fixed |
 | LadderEnabled | false (true until v0.13; row AB) | The ladder of RSK-013 on (true) or the fixed `RiskPercent` (false), with `SizingPlan` = Ladder. The one value the owner switches by hand | Both are backtested |
@@ -870,7 +928,7 @@ In Breakout mode (v0.10) the zone and gap parameters produce no signals (SwingSt
 | RewardPeriodStartDate (new in 0.20) | empty (= `RiskEpochDate`) | Start of the consistency count, the date of the last reward (row BK) | Set by hand after a reward |
 | MaxRequestsPerDay (new in 0.6) | 100 | Order requests per instance per day | Fixed |
 | RiskEpochDate (new) | First live day; empty in a backtest means the backtest's first day (added 23 November 2026) | Start date for drawdown measurement | Set manually live |
-| MaxEntriesPerSymbolPerDay (new) | 2 | Circuit breaker | Fixed |
+| MaxEntriesPerSymbolPerDay (new) | 2 | Circuit breaker; counts the instance's own family from v0.21 (row BR) | Fixed |
 | MaxEntriesPerDay (new) | 6 | Circuit breaker | Fixed |
 | MaxVolumeUnits (new) | 0 = automatic (7.1): 3,000,000 units (30 lots) for the forex pairs, 1,000 ounces for gold; until v0.13 the default was 3,000,000 and the gold file set 1,000; 500,000 and 200 before v0.12 | Size sanity cap; always on | Per symbol |
 | SanityCapEnabled (new in 0.12) | false | The check "calculated risk above SanityCapPercent of balance" (4.3) on or off | Fixed |
@@ -894,6 +952,12 @@ In Breakout mode (v0.10) the zone and gap parameters produce no signals (SwingSt
 | NightStopAtr (new in 0.18) | 1.0 | Overnight: stop distance, x ATR(D1) | Fixed |
 | NightTargetR (new in 0.18) | 5.0 | Overnight: safety target, in R | Fixed |
 | NightOrderMinutes (new in 0.18) | 60 | Overnight: life of the buy stop after the evaluation bar | Fixed |
+| LevelLookbackDays (new in 0.21) | 20 | LevelBreak: number of closed D1 bars whose highest high and lowest low are the levels (3.11); from 2 to 100 | Fixed |
+| LevelTrendFastEma (new in 0.21) | 20 | LevelBreak: direction from D1 EMA(this) against D1 EMA(`BiasEmaPeriod`); from 2 to `BiasEmaPeriod` − 1 | Fixed |
+| LevelStartNy (new in 0.21) | 18:15 | LevelBreak: the evaluation bar is the first that closes at or after it, New York time | Fixed |
+| LevelLastEntryNy (new in 0.21) | 12:00 | LevelBreak: the day's order ends, New York time | Fixed |
+| LevelExitNy (new in 0.21) | 16:30 | LevelBreak: an open position is closed, New York time | Fixed |
+| LevelStopAtr (new in 0.21) | 2.0 | LevelBreak: stop distance, x ATR(H4); greater than 0 and at most 10 | Fixed |
 | NewsBeforeMin / NewsAfterMin (new) | 30 / 30 | Window around events | Fixed |
 | NewsFailMode (new) | Block | Behaviour without calendar | Fixed |
 | NewsSources (new in 0.3) | ForexFactory | ForexFactory only until a second feed is added (owner decision 2026-11-14) | n/a |
@@ -918,18 +982,18 @@ Four values differ between the currency pairs and gold: `MaxSpreadPips`, `MinSto
 | Value | Currency pair | Gold |
 |---|---|---|
 | MaxSpreadPips | 1.5 pips | 0.40 USD of price |
-| MinStopPips | 12 pips | 8.00 USD of price |
+| MinStopPips | 12 pips | 5.00 USD of price (8.00 until v0.20, row BS) |
 | ChochMinStopPips | 5 pips | 3.00 USD of price |
 | MaxVolumeUnits | 3,000,000 units | 1,000 units (ounces) |
 
-**Automatic value (0).** A currency pair uses its value as written. Gold's price values are converted to pips with the symbol's pip size, `Symbol.PipSize` at start: pips = USD / PipSize, rounded to 9 decimals (midpoint away from zero). Pip 1: 0.4, 8 and 3. Pip 0.1: 4, 80 and 30. Pip 0.01: 40, 800 and 300. Profile None with any value at 0: the bot refuses to start and says that the symbol has no automatic profile and the value must be set.
+**Automatic value (0).** A currency pair uses its value as written. Gold's price values are converted to pips with the symbol's pip size, `Symbol.PipSize` at start: pips = USD / PipSize, rounded to 9 decimals (midpoint away from zero). Pip 1: 0.4, 5 and 3. Pip 0.1: 4, 50 and 30. Pip 0.01: 40, 500 and 300. Profile None with any value at 0: the bot refuses to start and says that the symbol has no automatic profile and the value must be set.
 
 **Value set by hand (not 0).** Used as given, in pips (units for `MaxVolumeUnits`), after a check against the profile, in price for gold (value x PipSize) and in pips for a currency pair. The bot refuses to start (fail closed) when the value is outside one tenth to ten times the profile's value, both ends accepted:
 
 | Value | Currency pair, accepted | Gold, accepted |
 |---|---|---|
 | MaxSpreadPips | 0.15 to 15 pips | 0.04 to 4.00 USD of price |
-| MinStopPips | 1.2 to 120 pips | 0.80 to 80 USD |
+| MinStopPips | 1.2 to 120 pips | 0.50 to 50 USD |
 | ChochMinStopPips | 0.5 to 50 pips | 0.30 to 30 USD |
 | MaxVolumeUnits | 300,000 to 30,000,000 units | 100 to 10,000 ounces |
 
@@ -1209,7 +1273,7 @@ Commission per lot, typical spread per symbol, minimum volume and step, minimum 
 | 5 | Network cut for 1, 10 and 60 minutes | Recovery runs; signals from the gap discarded |
 | 6 | Network cut at the moment an order is sent | No duplicate order after reconnect |
 | 7 | Remove the stop loss by hand | Stop restored within one event; alert sent |
-| 8 | Start a second instance on the same symbol | No second order for the same symbol |
+| 8 | Start a second instance of the same entry mode on the same symbol | No second order of that mode for the symbol (instances of different families each have their own slot, row BP) |
 | 9 | Calendar feed returns an error or garbage | Cache used; if stale, entries blocked and alert sent |
 | 10 | Stop the bot across Friday close with a position open | On restart the position is closed at once; alert sent |
 | 11 | Change a parameter while a trade is open | Trade kept as a stranger with its stop and target |

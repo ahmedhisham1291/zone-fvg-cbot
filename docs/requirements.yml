@@ -660,6 +660,24 @@ requirements:
       0 or not below FtmoDailyLossPercent. With Static every decision and
       journal line is unchanged byte for byte.
 
+  - id: RSK-022
+    wp: WP46
+    spec: "4.3"
+    verify: unit
+    status: planned
+    text: >-
+      Entries per symbol per day by family (owner request of 2026-11-29,
+      row BR). The circuit breaker "entries per symbol per CE(S)T day" of
+      RSK-010 counts, for the symbol of the new trade, the new trade plus
+      only those positions entered today (open or closed, once per position
+      id) and pending orders created today whose label is of the given
+      family (EXE-034 (c)); the limit MaxEntriesPerSymbolPerDay (2) and the
+      result SymbolEntryLimitReached are unchanged. "Entries per account per
+      day" (6) counts every bot trade of the account as before. With no
+      family given (the core's default) the symbol count is over every bot
+      trade of the symbol, exactly as before; the bot core always gives the
+      family of its entry mode.
+
   - id: NWS-001
     wp: WP05
     spec: "6.1"
@@ -2217,6 +2235,51 @@ requirements:
       names the parameter. The parameter hash of this mode has the six
       fields; no other mode's hash changes.
 
+  - id: SIG-044
+    wp: WP46
+    spec: "3.11, 7"
+    verify: unit
+    status: planned
+    text: >-
+      LevelBreak signal (owner request of 2026-11-29, row BO). A tracker in
+      the core, fed closed M15 bars together with the direction, the level
+      high, the level low and the ATR(H4) of the last closed H4 bar, gives at
+      most one setup per trading day (3.8's trading day and New York time;
+      none for a trading day that ends on a Saturday or a Sunday): at the
+      first closed M15 bar of the trading day whose close time is at or
+      after LevelStartNy (18:15), and only when that close time is before
+      LevelLastEntryNy (12:00, in the order of the trading day). After that
+      bar the trading day gives no further setup, whatever the bar gave. The
+      engine supplies, from the D1 bars closed at that bar: the direction,
+      long when D1 EMA(LevelTrendFastEma) is above D1 EMA(BiasEmaPeriod),
+      short when below, none when they are equal within PriceMath tolerance
+      or when either EMA is not available (the EMAs as SIG-042 computes
+      them; the bias of 3.1 is not used); and the level high and level low,
+      the highest high and the lowest low of the last LevelLookbackDays
+      closed D1 bars, none when fewer exist. No setup when the direction is
+      none, the traded level is missing or not a positive finite number, or
+      ATR(H4) is missing or not a positive finite number (fail closed).
+      Levels: long, entry = level high, stop = entry - LevelStopAtr x
+      ATR(H4), target = entry + RewardRisk x stop distance; short mirrors
+      this at the level low. No setup when a level of the order is not a
+      positive finite number. Expiry: the UTC instant of LevelLastEntryNy of
+      the trading day, on a Friday not later than FridayNoEntryUtc of that
+      date (as SIG-032). Signal id LH-yyyyMMdd (buy) or LL-yyyyMMdd (sell)
+      from the date that names the trading day; the signal's kind is
+      LevelBreak. LevelBreakParameters hold LevelLookbackDays (20; from 2 to
+      100), LevelTrendFastEma (20; from 2 to BiasEmaPeriod - 1),
+      LevelStartNy (18:15), LevelLastEntryNy (12:00), LevelExitNy (16:30)
+      and LevelStopAtr (2.0; greater than 0, finite, at most 10) and are
+      validated (times from 00:00 to 23:59; LevelStartNy before
+      LevelLastEntryNy before LevelExitNy in the order of the trading day);
+      a refusal names the parameter. LevelBreak parameters are refused
+      together with Breakout, SessionRange, Overnight or Choch parameters
+      (one entry mode per instance). The D1 warm-up covers LevelLookbackDays
+      bars besides what the EMAs need. The parameter hash of this mode has
+      the common fields and the six Level fields; no other mode's hash
+      changes. Closed bars only, determinism and replay equal to live hold
+      as for the other modes (SIG-001, SIG-002, SIG-019).
+
   - id: EXE-027
     wp: WP37
     spec: "3.9, 5.2"
@@ -2483,6 +2546,57 @@ requirements:
       an overlap skips the later entry (fail closed) and the scenario proves
       that too.
 
+  - id: EXE-034
+    wp: WP46
+    spec: "3.6, 3.11, 5.1, 5.2, 5.3, 5.5, 8.3"
+    verify: scenario
+    status: planned
+    text: >-
+      LevelBreak execution and one trade slot for each instance (owner
+      request of 2026-11-29, rows BO, BP, BQ and BV). (a) The setup of
+      SIG-044 is placed as a stop order (buy stop for a long setup, sell
+      stop for a short one) through the existing placement path (pre-trade
+      filters, sizing, account limits, idempotent placement, unclear
+      outcomes) with the LH- or LL- id in the label and the signal's own
+      expiry, shortened by a news window as for a SessionRange order; the
+      spread is added as EXE-019 (c); it is skipped when price has already
+      reached the entry (EXE-019 (d)); the news check is that of
+      SessionRange (EXE-024: calendar available and not inside a window; no
+      bar is checked). The largest-stop check (MaxStopAtr x ATR(H4)) is not
+      applied to this kind; MinStopPips and the cost check are. (b) Timed
+      exit: at the first closed M15 bar whose close time is at or after
+      LevelExitNy (16:30 New York) of the trading day in the position's id,
+      an open LevelBreak position is closed at market with the rules of
+      EXE-024 to EXE-026 (retries, market closed, reported trading hours);
+      the Friday close applies as for every position. (c) Families
+      (replaces the two-way rule of EXE-033): the bot trades of a symbol
+      fall into three families by the id in their label, LevelBreak ids
+      (LH-, LL-), Overnight ids (ON-), and every other bot trade (a label
+      that cannot be read counts as other). A LevelBreak instance owns the
+      first family, an Overnight instance the second, an instance of any
+      other mode the third. An instance cancels, closes, modifies,
+      time-exits and recovers only trades of its own family; the emergency
+      close of the account stays unlimited. (d) One slot for each instance:
+      the pre-trade check of EXE-002 "no bot position or pending order
+      exists on the symbol" counts only trades of the instance's own family
+      (the skip reason stays SymbolBusy), so a SessionRange, an Overnight
+      and a LevelBreak instance on one symbol can each hold one order or
+      position at the same time; an unresolved placement still blocks the
+      instance itself; two instances of the same mode share one slot as
+      before. Every account limit (the daily budget of RSK-006 with every
+      open position and pending order of the account, RSK-020, the kill
+      switch, the emergency guard, entries per account per day) still counts
+      every family. (e) A FakeBroker scenario with a SessionRange core, an
+      Overnight core and a LevelBreak core on one XAUUSD account over at
+      least five trading days shows: each instance places, manages and
+      closes only its own trades; a LevelBreak order resting beside an open
+      Overnight position, and beside a SessionRange order and position; a
+      LevelBreak position and a SessionRange position open at the same time;
+      a restart of each instance (recovery and replay) leaves the other two
+      families' orders and positions untouched; and the daily budget refuses
+      an entry that would take the day's loss and the open risk of all three
+      families beyond the limit.
+
   - id: PLT-018
     wp: WP39
     spec: "2, 3.9, 4.1, 7, 7.1, 12.1"
@@ -2601,6 +2715,46 @@ requirements:
       backtest, RiskEpochDate kept at the account start, the withdrawal rule
       of row BJ and how to read and reset the consistency line after a
       reward.
+
+  - id: PLT-023
+    wp: WP46
+    spec: "3.11, 4.1, 7, 7.1, 10.2"
+    verify: unit
+    status: planned
+    text: >-
+      LevelBreak in the cBot, gold's smallest stop and the risk of the gold
+      files (rows BO, BS, BT, BU and BW). The cBot accepts EntryMode
+      "LevelBreak" (with EntryModel Fvg; Choch is refused as for the other
+      modes), declares in a new group "LevelBreak" LevelLookbackDays 20,
+      LevelTrendFastEma 20, LevelStartNy "18:15", LevelLastEntryNy "12:00",
+      LevelExitNy "16:30" and LevelStopAtr 2.0, checks them at start in
+      every mode (a refusal names the parameter as cTrader shows it) and
+      passes them to the core in LevelBreak mode only; the start line names
+      mode=LevelBreak as it names the other modes. The default of
+      RiskPercent becomes 0.6. The automatic MinStopPips of the Gold profile
+      (EXE-030) becomes 5.00 USD of price (pip 1: 5; pip 0.1: 50; pip 0.01:
+      500); the accepted range of a value set by hand follows from it
+      (EXE-031: 0.50 to 50 USD); in the hash text an automatic value reads
+      auto:5USD (EXE-032), so the pinned hashes of gold configurations with
+      an automatic MinStopPips change and no other hash does. Files under
+      deploy/params: every file gains the six Level lines after the Night
+      lines, in the cBot's order; xauusd.cbotset.example and the four
+      currency-pair example files carry RiskPercent=0.6;
+      xauusd-overnight.cbotset.example carries RiskPercent=0.5; a new
+      xauusd-levelbreak.cbotset.example equals xauusd.cbotset.example except
+      EntryMode=LevelBreak and its heartbeat line; the two 2-Step Challenge
+      files gain only the six Level lines and keep every other value
+      (RiskPercent=1.25 among them); no LevelBreak Challenge file is made.
+      The pinned hashes of the files are updated. deploy/README.md,
+      docs/runbook.md and docs/backtest-howto.md say that gold runs as three
+      instances on one account (SessionRange 0.6%, LevelBreak 0.6%,
+      Overnight 0.5%), that each instance holds its own one trade while the
+      account limits are shared, how to backtest each (one instance per run,
+      three logs), that a backtest has no news history while the live news
+      filter ends some orders early, and that the Free Trial weeks of row AX
+      come before any funded or Challenge account. A new record
+      docs/test-records/WP46-three-instances.md is there for the owner's
+      Free Trial check of the three instances.
 
   - id: LAB-001
     wp: WP40
