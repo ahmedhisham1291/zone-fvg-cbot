@@ -91,8 +91,8 @@ public class Exe032GoldProfileScenarios
 
     [Theory]
     [Trait("Req", "EXE-032")]
-    [InlineData(1.0, "pipSize=1 maxSpreadPips=0.4 minStopPips=8 chochMinStopPips=3")]
-    [InlineData(0.01, "pipSize=0.01 maxSpreadPips=40 minStopPips=800 chochMinStopPips=300")]
+    [InlineData(1.0, "pipSize=1 maxSpreadPips=0.4 minStopPips=5 chochMinStopPips=3")]
+    [InlineData(0.01, "pipSize=0.01 maxSpreadPips=40 minStopPips=500 chochMinStopPips=300")]
     public void StartLine_GoldAutomatic_EndsWithTheProfile(double pip, string values)
     {
         BotHarness h = Started(pip);

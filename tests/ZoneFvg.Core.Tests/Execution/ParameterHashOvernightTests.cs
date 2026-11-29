@@ -12,7 +12,8 @@ namespace ZoneFvg.Core.Tests;
 /// field, with no field for the mode, as in SessionRange mode; in the other modes nothing is
 /// appended. Every expected hash was computed outside the code under test with Python's hashlib
 /// (SHA-256 of the UTF-8 text, first eight hex characters), with the same script that reproduces
-/// f681dff2, 3f0f30a3, 2dea1bc3, 3280d399 and 8655594c.
+/// f681dff2, 3f0f30a3, 2dea1bc3, 3280d399 and 8655594c (the gold pins 2dea1bc3 and 8655594c of that
+/// time are 1707751a and 62e25c0b from spec v0.21, row BS: gold's automatic MinStopPips is 5 USD).
 /// </summary>
 public class ParameterHashOvernightTests
 {
@@ -76,14 +77,14 @@ public class ParameterHashOvernightTests
 
     [Fact]
     [Trait("Req", "SIG-043")]
-    public void Compute_GoldFileWithTheProfile_Hashes826c617fAtPip1And001()
+    public void Compute_GoldFileWithTheProfile_HashesCaac2d93AtPip1And001()
     {
         foreach (double pip in new[] { 1.0, 0.01 })
         {
             SymbolProfileResult profile = SymbolProfile.Resolve("XAUUSD", "XAU", "USD", pip, 0.0, 0.0, 0.0, 0.0, 0.0);
             var execution = new ExecutionParameters { SessionStartUtc = TimeSpan.Zero, SessionEndUtc = TimeSpan.FromHours(24.0), MaxSpreadPips = profile.MaxSpreadPips, MinStopPips = profile.MinStopPips };
 
-            Assert.Equal("826c617f", ParameterHash.Compute(new SignalParameters(), execution, null, null, null, profile, new OvernightParameters()));
+            Assert.Equal("caac2d93", ParameterHash.Compute(new SignalParameters(), execution, null, null, null, profile, new OvernightParameters()));
         }
     }
 

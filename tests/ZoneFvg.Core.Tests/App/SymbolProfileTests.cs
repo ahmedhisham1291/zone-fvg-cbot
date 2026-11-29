@@ -38,9 +38,9 @@ public class SymbolProfileTests
 
     [Theory]
     [Trait("Req", "EXE-030")]
-    [InlineData(1.0, 0.4, 8.0, 3.0)]
-    [InlineData(0.01, 40.0, 800.0, 300.0)]
-    [InlineData(0.1, 4.0, 80.0, 30.0)]
+    [InlineData(1.0, 0.4, 5.0, 3.0)]
+    [InlineData(0.01, 40.0, 500.0, 300.0)]
+    [InlineData(0.1, 4.0, 50.0, 30.0)]
     public void Resolve_GoldAllAutomatic_UsesThePriceValuesConvertedWithThePipSize(double pip, double spread, double stop, double chochStop)
     {
         SymbolProfileResult result = Gold(pip);
@@ -64,7 +64,7 @@ public class SymbolProfileTests
         SymbolProfileResult result = Gold(pip);
 
         Assert.Equal(0.40, result.MaxSpreadPips * pip, Tolerance);
-        Assert.Equal(8.00, result.MinStopPips * pip, Tolerance);
+        Assert.Equal(5.00, result.MinStopPips * pip, Tolerance);
         Assert.Equal(3.00, result.ChochMinStopPips * pip, Tolerance);
     }
 

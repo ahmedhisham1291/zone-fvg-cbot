@@ -33,7 +33,7 @@ public class ParameterHashProfileTests
             Profile = SymbolProfileKind.Gold,
             PipSize = pip,
             MaxSpreadPips = 0.4 / pip,
-            MinStopPips = 8.0 / pip,
+            MinStopPips = 5.0 / pip,
             ChochMinStopPips = 3.0 / pip,
             MaxVolumeUnits = 1000.0,
             MaxSpreadPipsAuto = true,
@@ -77,10 +77,10 @@ public class ParameterHashProfileTests
     public void Canonical_GoldAutomaticChoch_TheSameTextAndHashAtEveryPipSize(double pip)
     {
         SymbolProfileResult profile = GoldAuto(pip);
-        string expected = Head + "MaxSpreadPips=auto:0.4USD;MinStopPips=auto:8USD;" + Tail + Choch("auto:3USD");
+        string expected = Head + "MaxSpreadPips=auto:0.4USD;MinStopPips=auto:5USD;" + Tail + Choch("auto:3USD");
 
         Assert.Equal(expected, ParameterHash.Canonical(new SignalParameters(), Execution(profile), null, null, ChochOf(profile), profile));
-        Assert.Equal("a2eedc3a", ParameterHash.Compute(new SignalParameters(), Execution(profile), null, null, ChochOf(profile), profile));
+        Assert.Equal("db000201", ParameterHash.Compute(new SignalParameters(), Execution(profile), null, null, ChochOf(profile), profile));
     }
 
     [Fact]
@@ -104,9 +104,9 @@ public class ParameterHashProfileTests
 
         string text = ParameterHash.Canonical(new SignalParameters(), Execution(profile), null, null, null, profile);
 
-        Assert.Equal(Head + "MaxSpreadPips=auto:0.4USD;MinStopPips=auto:8USD;" + Tail, text);
+        Assert.Equal(Head + "MaxSpreadPips=auto:0.4USD;MinStopPips=auto:5USD;" + Tail, text);
         Assert.DoesNotContain("ChochMinStopPips", text, StringComparison.Ordinal);
-        Assert.Equal("8655594c", ParameterHash.Compute(new SignalParameters(), Execution(profile), null, null, null, profile));
+        Assert.Equal("62e25c0b", ParameterHash.Compute(new SignalParameters(), Execution(profile), null, null, null, profile));
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public class ParameterHashProfileTests
 
         string text = ParameterHash.Canonical(new SignalParameters(), Execution(profile), new BreakoutParameters(), null, null, profile);
 
-        Assert.Contains(";MaxSpreadPips=auto:0.4USD;MinStopPips=auto:8USD;", text, StringComparison.Ordinal);
+        Assert.Contains(";MaxSpreadPips=auto:0.4USD;MinStopPips=auto:5USD;", text, StringComparison.Ordinal);
         Assert.Contains("EntryMode=Breakout;", text, StringComparison.Ordinal);
     }
 
@@ -159,8 +159,8 @@ public class ParameterHashProfileTests
     [Theory]
     [Trait("Req", "EXE-032")]
     [InlineData("EURUSD", "EUR", "USD", 0.0001, "13502944")]
-    [InlineData("XAUUSD", "XAU", "USD", 1.0, "0e7d9dc3")]
-    [InlineData("XAUUSD", "XAU", "USD", 0.01, "0e7d9dc3")]
+    [InlineData("XAUUSD", "XAU", "USD", 1.0, "2ec9b2fa")]
+    [InlineData("XAUUSD", "XAU", "USD", 0.01, "2ec9b2fa")]
     public void Compute_TheDefaultsOfTheParameterFiles_TheHashOfDeployReadme(string symbol, string baseAsset, string quote, double pip, string hash)
     {
         // The files of spec v0.14: ZoneFvg, Choch, ChochUseBias true, 00:00 to 24:00, the four values automatic.

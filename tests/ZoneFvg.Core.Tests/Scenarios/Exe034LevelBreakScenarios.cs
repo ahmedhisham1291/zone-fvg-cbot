@@ -571,4 +571,41 @@ public class Exe034LevelBreakScenarios
         Assert.Equal(0, h.Count(BrokerCall.Close));
         Assert.Equal(0, h.Count(BrokerCall.Modify));
     }
+
+    [Fact]
+    [Trait("Req", "EXE-034")]
+    public void Recovery_RestartOnSundayEveningAfterThePlacement_TheWeekendRuleCancelsTheMondayOrderAndTheDayHasNoSecondOne()
+    {
+        // The order of the Monday trading day is placed on Sunday evening: 18:15 New York, 22:15 UTC in summer time.
+        // The weekend window of recovery (REC-009, owner decision of 2026-11-16) lasts until 24:00 UTC on Sunday, so a
+        // start inside it cancels the order, as it cancels every pending order of the instance on the symbol; the
+        // trading day has had its one evaluation (SIG-044), so nothing is placed again. This test records what the
+        // two existing rules do together; it is listed in the pull request of WP46 for the owner. No rule was changed.
+        var monday = new DateTime(2026, 3, 16);
+        BotHarness h = Data.Started(Data.Utc(2026, 3, 15, 12, 0), Data.Bars());
+        h.FeedTo(Data.Utc(2026, 3, 15, 22, 15));
+        PendingOrderInfo order = Assert.Single(h.Broker.GetPendingOrders());
+        Assert.Equal(Data.Label(Data.BuyId(monday)), order.Label);
+        Assert.Equal(Data.Utc(2026, 3, 16, 16, 0), order.ExpiryUtc);
+
+        BotCore sunday = h.Start(Data.Utc(2026, 3, 15, 22, 40), Data.Parameters());
+
+        Assert.Empty(h.Broker.GetPendingOrders());
+        Assert.Equal(order.Id, Assert.Single(h.Broker.Requests, request => request.Call == BrokerCall.Cancel).TargetId);
+        Assert.Contains(sunday.LastReport!.CatchUp, text => text.EndsWith(" Cancelled (weekend close)", StringComparison.Ordinal));
+
+        h.FeedTo(Data.Utc(2026, 3, 16, 16, 0));
+        Assert.Equal(1, h.Count(BrokerCall.Place));
+        Assert.Empty(h.Broker.GetPendingOrders());
+        Assert.Empty(h.Broker.GetPositions());
+
+        // The same restart one bar after midnight UTC, on Monday, keeps the order.
+        BotHarness other = Data.Started(Data.Utc(2026, 3, 15, 12, 0), Data.Bars());
+        other.FeedTo(Data.Utc(2026, 3, 16, 0, 0));
+        long kept = Assert.Single(other.Broker.GetPendingOrders()).Id;
+        BotCore restarted = other.Start(Data.Utc(2026, 3, 16, 0, 5), Data.Parameters());
+        Assert.Equal(new[] { kept }, restarted.LastReport!.OrdersKept);
+        Assert.Equal(kept, Assert.Single(other.Broker.GetPendingOrders()).Id);
+        Assert.Equal(0, other.Count(BrokerCall.Cancel));
+    }
 }

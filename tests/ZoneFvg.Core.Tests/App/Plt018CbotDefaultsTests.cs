@@ -62,7 +62,7 @@ public class Plt018CbotDefaultsTests
     [InlineData("[Parameter(\"MaxSpreadPips\", DefaultValue = 0.0, Group = \"Execution\")]")]
     [InlineData("[Parameter(\"MaxVolumeUnits\", DefaultValue = 0.0, Group = \"Risk\")]")]
     [InlineData("[Parameter(\"LadderEnabled\", DefaultValue = false, Group = \"Risk\")]")]
-    [InlineData("[Parameter(\"RiskPercent\", DefaultValue = 0.75, Group = \"Risk\")]")]
+    [InlineData("[Parameter(\"RiskPercent\", DefaultValue = 0.6, Group = \"Risk\")]")]
     [InlineData("[Parameter(\"SizingPlan\", DefaultValue = \"Ladder\", Group = \"Risk\")]")]
     [InlineData("[Parameter(\"InitialCapital\", DefaultValue = 100000.0, Group = \"Risk\")]")]
     [InlineData("[Parameter(\"NewsEnabled\", DefaultValue = true, Group = \"News\")]")]

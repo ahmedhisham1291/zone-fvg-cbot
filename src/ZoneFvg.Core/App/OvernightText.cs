@@ -44,7 +44,15 @@ public static class OvernightText
         return parameters;
     }
 
-    private static TimeSpan TimeOfDay(string name, string? text)
+    /// <summary>
+    /// Reads a New York time of day written as <c>HH:mm</c> in the invariant culture (PLT-021); the
+    /// same reader serves the LevelBreak times (PLT-023).
+    /// </summary>
+    /// <param name="name">The cBot parameter name, for the refusal.</param>
+    /// <param name="text">The text, for example <c>18:15</c>; null is refused like any other text that is not such a time.</param>
+    /// <returns>The time of day.</returns>
+    /// <exception cref="ArgumentException">The text is not a time of day written as <c>HH:mm</c>; the parameter name of the exception is <paramref name="name"/>.</exception>
+    internal static TimeSpan TimeOfDay(string name, string? text)
     {
         if (TimeSpan.TryParseExact(text ?? string.Empty, TimeFormat, CultureInfo.InvariantCulture, TimeSpanStyles.None, out TimeSpan value))
         {

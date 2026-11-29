@@ -55,7 +55,7 @@ public class Plt020SessionRangeDefaultsTests
     [Trait("Req", "PLT-020")]
     [InlineData("[Parameter(\"EntryMode\", DefaultValue = \"SessionRange\", Group = \"Entry mode\")]")]
     [InlineData("[Parameter(\"EntryModel\", DefaultValue = \"Fvg\", Group = \"Entry model\")]")]
-    [InlineData("[Parameter(\"RiskPercent\", DefaultValue = 0.75, Group = \"Risk\")]")]
+    [InlineData("[Parameter(\"RiskPercent\", DefaultValue = 0.6, Group = \"Risk\")]")]
     [InlineData("[Parameter(\"DrawdownBrakePercent\", DefaultValue = 0.0, Group = \"Risk\")]")]
     [InlineData("[Parameter(\"DrawdownBrakeFactor\", DefaultValue = 0.5, Group = \"Risk\")]")]
     [InlineData("public string EntryMode { get; set; } = \"SessionRange\";")]
@@ -121,7 +121,7 @@ public class Plt020SessionRangeDefaultsTests
     [Trait("Req", "PLT-020")]
     public void ParameterFiles_CarryTheNewDefaultsOnceInTheCbotsOrder()
     {
-        string[] expected = { "EntryMode=SessionRange", "EntryModel=Fvg", "RiskPercent=0.75", "DrawdownBrakePercent=0.0", "DrawdownBrakeFactor=0.5" };
+        string[] expected = { "EntryMode=SessionRange", "EntryModel=Fvg", "RiskPercent=0.6", "DrawdownBrakePercent=0.0", "DrawdownBrakeFactor=0.5" };
         foreach (string name in Files)
         {
             string[] lines = ParameterFile(name);
@@ -131,9 +131,9 @@ public class Plt020SessionRangeDefaultsTests
             }
 
             Assert.DoesNotContain(lines, l => l.StartsWith("EntryMode=", StringComparison.Ordinal) && l != "EntryMode=SessionRange");
-            Assert.DoesNotContain(lines, l => l.StartsWith("RiskPercent=", StringComparison.Ordinal) && l != "RiskPercent=0.75");
+            Assert.DoesNotContain(lines, l => l.StartsWith("RiskPercent=", StringComparison.Ordinal) && l != "RiskPercent=0.6");
             Assert.Equal("EntryMode=SessionRange", lines[0]);
-            int risk = Array.IndexOf(lines, "RiskPercent=0.75");
+            int risk = Array.IndexOf(lines, "RiskPercent=0.6");
             Assert.Equal("DrawdownBrakePercent=0.0", lines[risk + 1]);
             Assert.Equal("DrawdownBrakeFactor=0.5", lines[risk + 2]);
             Assert.Equal("MaxOpenRiskPercent=1.5", lines[risk + 3]);
@@ -233,7 +233,7 @@ public class Plt020SessionRangeDefaultsTests
     {
         BotParameters parameters = Defaults(pip);
 
-        Assert.Equal("2dea1bc3", ParameterHash.Compute(parameters.Signal, parameters.Execution, null, parameters.SessionRange, null, parameters.SymbolProfile));
+        Assert.Equal("1707751a", ParameterHash.Compute(parameters.Signal, parameters.Execution, null, parameters.SessionRange, null, parameters.SymbolProfile));
     }
 
     [Fact]

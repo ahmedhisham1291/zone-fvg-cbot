@@ -39,7 +39,7 @@ namespace cAlgo.Robots
         // Parameter attribute (Name, DefaultValue, Group): https://help.ctrader.com/ctrader-algo/references/Attributes/ParameterAttribute/
         // Parameter types: https://help.ctrader.com/ctrader-algo/guides/parameter-types
 
-        /// <summary>Entry mode of this instance, SessionRange (the default from spec v0.16, meant for XAUUSD only, PLT-020), ZoneFvg, Breakout or Overnight (the second XAUUSD instance, PLT-021, spec 3.10) (PLT-012, PLT-015, spec 3.7, 3.8 and 7).</summary>
+        /// <summary>Entry mode of this instance, SessionRange (the default from spec v0.16, meant for XAUUSD only, PLT-020), ZoneFvg, Breakout, Overnight (the second XAUUSD instance, PLT-021, spec 3.10) or LevelBreak (the third XAUUSD instance, PLT-023, spec 3.11) (PLT-012, PLT-015, spec 3.7, 3.8 and 7).</summary>
         [Parameter("EntryMode", DefaultValue = "SessionRange", Group = "Entry mode")]
         public string EntryMode { get; set; } = "SessionRange";
 
@@ -114,6 +114,30 @@ namespace cAlgo.Robots
         /// <summary>Overnight: life of the buy stop after the evaluation bar, in minutes (PLT-021, SIG-043, spec 3.10).</summary>
         [Parameter("NightOrderMinutes", DefaultValue = 60, Group = "Overnight")]
         public int NightOrderMinutes { get; set; }
+
+        /// <summary>LevelBreak: number of closed D1 bars whose highest high and lowest low are the levels, from 2 to 100 (PLT-023, SIG-044, spec 3.11).</summary>
+        [Parameter("LevelLookbackDays", DefaultValue = 20, Group = "LevelBreak")]
+        public int LevelLookbackDays { get; set; }
+
+        /// <summary>LevelBreak: the direction from D1 EMA(this) against D1 EMA(BiasEmaPeriod), from 2 to BiasEmaPeriod - 1 (PLT-023, SIG-044, spec 3.11).</summary>
+        [Parameter("LevelTrendFastEma", DefaultValue = 20, Group = "LevelBreak")]
+        public int LevelTrendFastEma { get; set; }
+
+        /// <summary>LevelBreak: the evaluation bar is the first that closes at or after this New York time, HH:mm (PLT-023, SIG-044, spec 3.11).</summary>
+        [Parameter("LevelStartNy", DefaultValue = "18:15", Group = "LevelBreak")]
+        public string LevelStartNy { get; set; } = "18:15";
+
+        /// <summary>LevelBreak: the day's order ends, New York time, HH:mm (PLT-023, SIG-044, spec 3.11).</summary>
+        [Parameter("LevelLastEntryNy", DefaultValue = "12:00", Group = "LevelBreak")]
+        public string LevelLastEntryNy { get; set; } = "12:00";
+
+        /// <summary>LevelBreak: an open position is closed, New York time, HH:mm (PLT-023, EXE-034, spec 3.11).</summary>
+        [Parameter("LevelExitNy", DefaultValue = "16:30", Group = "LevelBreak")]
+        public string LevelExitNy { get; set; } = "16:30";
+
+        /// <summary>LevelBreak: stop distance in ATR(H4), greater than 0 and at most 10 (PLT-023, SIG-044, spec 3.11).</summary>
+        [Parameter("LevelStopAtr", DefaultValue = 2.0, Group = "LevelBreak")]
+        public double LevelStopAtr { get; set; }
 
         /// <summary>Entry model of ZoneFvg mode, Fvg (the default from spec v0.16, PLT-020) or Choch (PLT-016, spec 3.9 and 7). Choch needs EntryMode ZoneFvg.</summary>
         [Parameter("EntryModel", DefaultValue = "Fvg", Group = "Entry model")]
@@ -223,7 +247,7 @@ namespace cAlgo.Robots
         [Parameter("EntryExpiryBars", DefaultValue = 8, Group = "Execution")]
         public int EntryExpiryBars { get; set; }
 
-        /// <summary>Smallest allowed stop in pips (EXE-003); 0 = automatic from the symbol profile, 12 pips or 8.00 USD of gold's price (EXE-030, PLT-018, spec 7.1).</summary>
+        /// <summary>Smallest allowed stop in pips (EXE-003); 0 = automatic from the symbol profile, 12 pips or 5.00 USD of gold's price (EXE-030, PLT-018, spec 7.1; 5.00 from spec v0.21, row BS, PLT-023; 8.00 before).</summary>
         [Parameter("MinStopPips", DefaultValue = 0.0, Group = "Execution")]
         public double MinStopPips { get; set; }
 
@@ -259,8 +283,8 @@ namespace cAlgo.Robots
         [Parameter("MaxSpreadPips", DefaultValue = 0.0, Group = "Execution")]
         public double MaxSpreadPips { get; set; }
 
-        /// <summary>Risk per trade in percent (RSK-001). Default 0.75 from spec v0.16 (PLT-020).</summary>
-        [Parameter("RiskPercent", DefaultValue = 0.75, Group = "Risk")]
+        /// <summary>Risk per trade in percent (RSK-001). Default 0.6 from spec v0.21, row BT (PLT-023); 0.75 in v0.16 to v0.20 (PLT-020).</summary>
+        [Parameter("RiskPercent", DefaultValue = 0.6, Group = "Risk")]
         public double RiskPercent { get; set; }
 
         /// <summary>Drawdown brake of fixed sizing: distance below the peak balance in percent; 0 = off, the default from spec v0.18 row BC (RSK-019, PLT-020, PLT-021, spec 4.1).</summary>
@@ -533,7 +557,7 @@ namespace cAlgo.Robots
         {
             try
             {
-                var warmup = WarmupCalculator.For(parameters.Signal, parameters.Breakout, parameters.SessionRange, parameters.Choch, parameters.Overnight);
+                var warmup = WarmupCalculator.For(parameters.Signal, parameters.Breakout, parameters.SessionRange, parameters.Choch, parameters.Overnight, parameters.LevelBreak);
                 CTraderBars bars = _bars!;
                 string Part(CoreTimeFrame timeFrame) =>
                     timeFrame + " " + bars.ClosedBars(timeFrame, int.MaxValue).Count.ToString(CultureInfo.InvariantCulture)
@@ -747,6 +771,11 @@ namespace cAlgo.Robots
             // shows; they are passed to the core in Overnight mode only.
             OvernightParameters overnight = OvernightText.Build(NightEntryNy, NightLatestNy, NightExitNy, NightEntryBufferAtr, NightStopAtr, NightTargetR, NightOrderMinutes);
 
+            // PLT-023: the six LevelBreak values are parsed and checked in every mode, with the names cTrader
+            // shows; they are passed to the core in LevelBreak mode only. That LevelTrendFastEma is below
+            // BiasEmaPeriod is checked in LevelBreak mode, by BotParameters.Validate (SIG-044).
+            LevelBreakParameters levelBreak = LevelBreakText.Build(LevelLookbackDays, LevelTrendFastEma, LevelStartNy, LevelLastEntryNy, LevelExitNy, LevelStopAtr);
+
             // PLT-016: EntryModel and the seven Choch values are checked in every mode, with the names cTrader shows;
             // Choch with another EntryMode is refused. The values are passed to the core with EntryModel Choch only.
             ChochParameters? choch = ChochText.Build(EntryModel, mode, RequireSweep, ChochWindowBars, ChochUseBias, ChochStopAtDistal, ChochTargetBufferAtr, ChochMinStopPips, MinRewardRisk);
@@ -766,10 +795,12 @@ namespace cAlgo.Robots
                     CoreEntryMode.ZoneFvg => null,
                     CoreEntryMode.SessionRange => null,
                     CoreEntryMode.Overnight => null,
-                    _ => throw new ArgumentException(nameof(EntryMode) + " must be one of: ZoneFvg, Breakout, SessionRange, Overnight.", nameof(EntryMode)),
+                    CoreEntryMode.LevelBreak => null,
+                    _ => throw new ArgumentException(nameof(EntryMode) + " must be one of: ZoneFvg, Breakout, SessionRange, Overnight, LevelBreak.", nameof(EntryMode)),
                 },
                 SessionRange = mode == CoreEntryMode.SessionRange ? sessionRange : null,
                 Overnight = mode == CoreEntryMode.Overnight ? overnight : null,
+                LevelBreak = mode == CoreEntryMode.LevelBreak ? levelBreak : null,
                 Choch = choch,
 
                 // EXE-032: the profile and the effective values, for the start line and the parameter hash.

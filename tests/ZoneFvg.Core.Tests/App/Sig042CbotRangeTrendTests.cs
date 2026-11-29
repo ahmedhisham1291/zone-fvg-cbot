@@ -104,9 +104,10 @@ public class Sig042CbotRangeTrendTests
             Assert.Single(lines, line => line.StartsWith("RangeTrendFastEma=", StringComparison.Ordinal));
             int at = Array.IndexOf(lines, "RangeTrendFastEma=20");
             Assert.Equal("RangeStopAtr=1.0", lines[at - 1]);
-            // WP43 (PLT-021): the seven Night lines now follow it; EntryModel comes after them.
+            // WP43 (PLT-021): the seven Night lines now follow it. WP46 (PLT-023): the six Level lines follow those; EntryModel comes after them.
             Assert.Equal("NightEntryNy=18:15", lines[at + 1]);
-            Assert.Equal("EntryModel=Fvg", lines[at + 8]);
+            Assert.Equal("LevelLookbackDays=20", lines[at + 8]);
+            Assert.Equal("EntryModel=Fvg", lines[at + 14]);
             Assert.Equal(11, at);
             Assert.Equal("EntryMode=SessionRange", lines[0]);
         }

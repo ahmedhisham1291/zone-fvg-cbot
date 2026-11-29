@@ -10,7 +10,10 @@ namespace ZoneFvg.Core.Tests;
 /// after the six range fields, only when n is not 0; with 0 every text and hash is what it was.
 /// Every expected hash was computed outside the code under test with Python's hashlib (SHA-256 of
 /// the UTF-8 canonical text, first eight hex characters), with a script that first reproduced the
-/// existing pins 3f0f30a3, 70a33698, f681dff2, 469b1f35, f949f461, 57c90d56 and f99c0872.
+/// existing pins 3f0f30a3, 70a33698, f681dff2, 469b1f35, f949f461, 57c90d56 and f99c0872. From
+/// spec v0.21 (row BS: gold's automatic MinStopPips is 5 USD, written auto:5USD) the four gold
+/// hashes are 1707751a, f244ee4f, 701d5d77 and 0edee63e (2dea1bc3, 469b1f35, 9078773f and 57c90d56
+/// before), computed with the script shown in the pull request of WP46.
 /// </summary>
 public class ParameterHashRangeTrendTests
 {
@@ -109,10 +112,10 @@ public class ParameterHashRangeTrendTests
     [Trait("Req", "SIG-042")]
     [InlineData(1.0)]
     [InlineData(0.01)]
-    public void FileHash_Gold_Twenty2dea1bc3_Zero469b1f35(double pip)
+    public void FileHash_Gold_Twenty1707751a_ZeroF244ee4f(double pip)
     {
-        Assert.Equal("2dea1bc3", FileHash(Gold(pip), 20));
-        Assert.Equal("469b1f35", FileHash(Gold(pip), 0));
+        Assert.Equal("1707751a", FileHash(Gold(pip), 20));
+        Assert.Equal("f244ee4f", FileHash(Gold(pip), 0));
     }
 
     [Fact]
@@ -127,11 +130,11 @@ public class ParameterHashRangeTrendTests
     [Trait("Req", "SIG-042")]
     [InlineData(1.0)]
     [InlineData(0.01)]
-    public void FileHash_SevenToSeventeen_Gold9078773fForexAfa64011_WithZeroTheOldOnes(double pip)
+    public void FileHash_SevenToSeventeen_Gold701d5d77ForexAfa64011_WithZeroGold0edee63eForexF99c0872(double pip)
     {
-        Assert.Equal("9078773f", FileHash(Gold(pip), 20, allDay: false));
+        Assert.Equal("701d5d77", FileHash(Gold(pip), 20, allDay: false));
         Assert.Equal("afa64011", FileHash(Forex(), 20, allDay: false));
-        Assert.Equal("57c90d56", FileHash(Gold(pip), 0, allDay: false));
+        Assert.Equal("0edee63e", FileHash(Gold(pip), 0, allDay: false));
         Assert.Equal("f99c0872", FileHash(Forex(), 0, allDay: false));
     }
 }
