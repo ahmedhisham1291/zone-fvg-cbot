@@ -65,8 +65,9 @@ public class Sig042CbotRangeTrendTests
         string source = BotSource();
         int stop = Once(source, "[Parameter(\"RangeStopAtr\", DefaultValue = 1.0, Group = \"Entry mode\")]");
         int fast = Once(source, Declaration);
-        // WP43 (PLT-021): the seven Night parameters of the group "Overnight" now follow it; the next one is NightEntryNy.
-        int next = Once(source, "[Parameter(\"NightEntryNy\"");
+        // WP43 (PLT-021): the seven Night parameters of the group "Overnight" followed it. WP47 (PLT-024): RangeTrendConfirm
+        // now comes directly after it; the next one is RangeTrendConfirm (NightEntryNy until v0.21).
+        int next = Once(source, "[Parameter(\"RangeTrendConfirm\"");
 
         Assert.True(stop < fast && fast < next);
         Assert.DoesNotContain("[Parameter(", source.Substring(stop + 1, fast - stop - 1), StringComparison.Ordinal);
@@ -105,9 +106,12 @@ public class Sig042CbotRangeTrendTests
             int at = Array.IndexOf(lines, "RangeTrendFastEma=20");
             Assert.Equal("RangeStopAtr=1.0", lines[at - 1]);
             // WP43 (PLT-021): the seven Night lines now follow it. WP46 (PLT-023): the six Level lines follow those; EntryModel comes after them.
-            Assert.Equal("NightEntryNy=18:15", lines[at + 1]);
-            Assert.Equal("LevelLookbackDays=20", lines[at + 8]);
-            Assert.Equal("EntryModel=Fvg", lines[at + 14]);
+            // WP47 (PLT-024): RangeTrendConfirm=true comes directly after it and LevelStaleHours=5.0 after the Level lines, so
+            // NightEntryNy is at +2 (+1 until v0.21), LevelLookbackDays at +9 (+8) and EntryModel at +16 (+14).
+            Assert.Equal("RangeTrendConfirm=true", lines[at + 1]);
+            Assert.Equal("NightEntryNy=18:15", lines[at + 2]);
+            Assert.Equal("LevelLookbackDays=20", lines[at + 9]);
+            Assert.Equal("EntryModel=Fvg", lines[at + 16]);
             Assert.Equal(11, at);
             Assert.Equal("EntryMode=SessionRange", lines[0]);
         }

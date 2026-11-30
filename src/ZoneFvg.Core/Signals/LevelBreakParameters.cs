@@ -25,6 +25,9 @@ public sealed record LevelBreakParameters
     /// <summary>Largest value of <see cref="LevelStopAtr"/> (SIG-044).</summary>
     public const double MaxStopAtr = 10.0;
 
+    /// <summary>Largest value of <see cref="LevelStaleHours"/> (EXE-035).</summary>
+    public const double MaxStaleHours = 24.0;
+
     /// <summary>
     /// SIG-044: the number of closed D1 bars whose highest high and lowest low are the level high
     /// and the level low. From <see cref="MinLookbackDays"/> to <see cref="MaxLookbackDays"/>.
@@ -62,13 +65,22 @@ public sealed record LevelBreakParameters
     public double LevelStopAtr { get; init; } = 2.0;
 
     /// <summary>
+    /// EXE-035 (spec 3.11 "Five-hour exit", row BY of v0.22): hours after the broker's entry time at
+    /// which an open LevelBreak position on the losing side of its entry is closed, checked at one
+    /// live M15 bar only. Finite, from 0 to <see cref="MaxStaleHours"/>. 0, the core default,
+    /// switches the rule off, so every existing decision and hash is unchanged.
+    /// </summary>
+    public double LevelStaleHours { get; init; }
+
+    /// <summary>
     /// Checks every value that can be checked without BiasEmaPeriod and throws for the first one
     /// that is out of range, in this order (SIG-044): LevelLookbackDays from
     /// <see cref="MinLookbackDays"/> to <see cref="MaxLookbackDays"/>; LevelTrendFastEma at least
     /// <see cref="MinTrendFastEma"/>; LevelStartNy, LevelLastEntryNy and LevelExitNy each a time of
     /// day from 00:00 up to but not including 24:00; then, in the order of the trading day
     /// (SIG-030), LevelStartNy before LevelLastEntryNy and LevelLastEntryNy before LevelExitNy;
-    /// LevelStopAtr finite, greater than zero and at most <see cref="MaxStopAtr"/>. The message
+    /// LevelStopAtr finite, greater than zero and at most <see cref="MaxStopAtr"/>; LevelStaleHours
+    /// finite and from 0 to <see cref="MaxStaleHours"/> (EXE-035). The message
     /// names the parameter, its rule and the rejected value in invariant formatting.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range. The exception's parameter name is the name of the parameter.</exception>
@@ -104,6 +116,11 @@ public sealed record LevelBreakParameters
         if (!double.IsFinite(LevelStopAtr) || LevelStopAtr <= 0.0 || LevelStopAtr > MaxStopAtr)
         {
             throw OutOfRange(nameof(LevelStopAtr), "must be a finite number greater than zero and at most " + Text(MaxStopAtr), Text(LevelStopAtr));
+        }
+
+        if (!double.IsFinite(LevelStaleHours) || LevelStaleHours < 0.0 || LevelStaleHours > MaxStaleHours)
+        {
+            throw OutOfRange(nameof(LevelStaleHours), "must be a finite number from 0 (off) to " + Text(MaxStaleHours), Text(LevelStaleHours));
         }
     }
 

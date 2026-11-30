@@ -41,4 +41,23 @@ public static class LevelBreakText
         parameters.Validate();
         return parameters;
     }
+
+    /// <summary>
+    /// The cBot parameter LevelStaleHours (PLT-024, EXE-035, spec 3.11 and row BY of v0.22) added to
+    /// parameters made by <see cref="Build"/> and checked with <see cref="LevelBreakParameters.Validate()"/>:
+    /// finite and from 0 (off) to 24. The adapter calls it at start in every mode. A refusal names
+    /// LevelStaleHours, the same name in the core and in the cBot.
+    /// </summary>
+    /// <param name="parameters">The checked parameters.</param>
+    /// <param name="levelStaleHours">The value of LevelStaleHours.</param>
+    /// <returns>A copy with LevelStaleHours set, checked.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is out of range; the parameter name of the exception is the cBot's.</exception>
+    public static LevelBreakParameters WithStaleHours(LevelBreakParameters parameters, double levelStaleHours)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        LevelBreakParameters result = parameters with { LevelStaleHours = levelStaleHours };
+        result.Validate();
+        return result;
+    }
 }

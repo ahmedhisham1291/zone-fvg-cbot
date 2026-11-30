@@ -136,7 +136,8 @@ public sealed record BotParameters
     /// backtest (REC-014). When <see cref="Breakout"/> is set it must be valid, and its window must
     /// equal the session times of the execution parameters (REC-017). When <see cref="SessionRange"/>
     /// is set it must be valid and <see cref="Breakout"/> must be null (SIG-034), and its
-    /// RangeTrendFastEma, when above 0, must be below BiasEmaPeriod (SIG-042). When
+    /// RangeTrendFastEma, when above 0, must be below BiasEmaPeriod (SIG-042), and its
+    /// RangeTrendConfirm may be true only with RangeTrendFastEma above 0 (SIG-045). When
     /// <see cref="Choch"/> is set, <see cref="Breakout"/> and <see cref="SessionRange"/> must be
     /// null and it must be valid (SIG-035). When <see cref="Overnight"/> is set it must be valid and
     /// <see cref="Breakout"/> and <see cref="SessionRange"/> must be null (SIG-043); with
@@ -225,6 +226,14 @@ public sealed record BotParameters
             throw new ArgumentOutOfRangeException(
                 nameof(SessionRangeParameters.RangeTrendFastEma),
                 "RangeTrendFastEma must be 0 (off) or below BiasEmaPeriod (" + Text(Signal.BiasEmaPeriod) + ") but was " + Text(SessionRange.RangeTrendFastEma) + " (SIG-042).");
+        }
+
+        // SIG-045, row BX: the daily confirmation needs the two-EMA direction of SIG-042.
+        if (SessionRange.RangeTrendConfirm && SessionRange.RangeTrendFastEma == 0)
+        {
+            throw new ArgumentException(
+                "RangeTrendConfirm may be true only with RangeTrendFastEma above 0, but RangeTrendFastEma was 0 (SIG-045).",
+                nameof(SessionRangeParameters.RangeTrendConfirm));
         }
     }
 

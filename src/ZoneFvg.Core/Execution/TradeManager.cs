@@ -51,6 +51,9 @@ public sealed class TradeManager
     /// <summary>Attempts to set a missing stop loss before the position is closed (EXE-011).</summary>
     public const int StopAttempts = 2;
 
+    // EXE-035: the length of the M15 bar whose close time c bounds the one-bar window of the five-hour exit.
+    private static readonly TimeSpan StaleBar = TimeSpan.FromMinutes(15.0);
+
     private readonly string _symbol;
     private readonly ExecutionParameters _parameters;
     private readonly IBroker _broker;
@@ -248,6 +251,82 @@ public sealed class TradeManager
         }
 
         return actions.AsReadOnly();
+    }
+
+    /// <summary>
+    /// EXE-035 (spec 3.11 "Five-hour exit", row BY): called at a closed M15 bar that is processed
+    /// live, with its close time c. In a LevelBreak instance every open position of its own family
+    /// whose broker entry time e satisfies c - 15 minutes &lt; e + <paramref name="staleHours"/> &lt;= c
+    /// is examined, in id order: a buy is closed at market when the bid is below its entry price, a
+    /// sell when the ask is above it (<see cref="PriceMath"/> comparison, equal is neither); the
+    /// close goes through the path of the timed exit, so a failed close is alerted as CloseFailed.
+    /// Every other position is left alone. The quote is read from the broker once, only when a
+    /// position is due; a quote or entry price that is missing, not finite or not positive closes
+    /// nothing. Nothing is remembered: a later bar no longer satisfies the condition, so a position
+    /// is examined at one bar only. In the other families, and with <paramref name="staleHours"/>
+    /// not above 0, nothing is examined.
+    /// </summary>
+    /// <param name="barCloseUtc">Close time of the live M15 bar, kind UTC.</param>
+    /// <param name="staleHours">LevelStaleHours; 0 is off.</param>
+    /// <returns>One check per examined position, ordered by position id.</returns>
+    /// <exception cref="ArgumentException">The bar close time is not UTC.</exception>
+    public IReadOnlyList<LevelStaleCheck> LevelStale(DateTime barCloseUtc, double staleHours)
+    {
+        if (barCloseUtc.Kind != DateTimeKind.Utc)
+        {
+            throw new ArgumentException("The bar close time must be a UTC time (kind UTC).", nameof(barCloseUtc));
+        }
+
+        if (_family != TradeFamily.LevelBreak || !(staleHours > 0.0))
+        {
+            return Array.Empty<LevelStaleCheck>();
+        }
+
+        // Ticks computed here rather than with TimeSpan.FromHours, whose rounding differs between .NET versions.
+        TimeSpan after = TimeSpan.FromTicks((long)Math.Round(staleHours * TimeSpan.TicksPerHour, MidpointRounding.AwayFromZero));
+        DateTime windowStart = barCloseUtc - StaleBar;
+        List<PositionInfo> due = BotPositions()
+            .Where(p => p.OpenTimeUtc + after > windowStart && p.OpenTimeUtc + after <= barCloseUtc)
+            .ToList();
+        if (due.Count == 0)
+        {
+            return Array.Empty<LevelStaleCheck>();
+        }
+
+        SymbolInfo info = _broker.GetSymbol(_symbol);
+        var checks = new List<LevelStaleCheck>();
+        foreach (PositionInfo position in due)
+        {
+            double quote = position.Side == Side.Buy ? info.Bid : info.Ask;
+            checks.Add(new LevelStaleCheck(position.Id, position.Side, position.OpenTimeUtc, position.EntryPrice, quote, StaleOutcome(position, quote)));
+        }
+
+        return checks.AsReadOnly();
+    }
+
+    // EXE-035: one examined position; closed through the timed exit's path when it is on the losing side of its entry.
+    private LevelStaleOutcome StaleOutcome(PositionInfo position, double quote)
+    {
+        if (!IsUsablePrice(quote) || !IsUsablePrice(position.EntryPrice))
+        {
+            return LevelStaleOutcome.PriceUnusable;
+        }
+
+        bool losing = position.Side == Side.Buy
+            ? PriceMath.LessThan(quote, position.EntryPrice, PriceMath.DefaultTolerance)
+            : PriceMath.GreaterThan(quote, position.EntryPrice, PriceMath.DefaultTolerance);
+        if (!losing)
+        {
+            return LevelStaleOutcome.Kept;
+        }
+
+        TradeAction action = Close(position, null, "level stale");
+        return action.Outcome == TradeActionOutcome.Closed ? LevelStaleOutcome.Closed : LevelStaleOutcome.CloseFailed;
+    }
+
+    private static bool IsUsablePrice(double price)
+    {
+        return double.IsFinite(price) && price > 0.0;
     }
 
     /// <summary>

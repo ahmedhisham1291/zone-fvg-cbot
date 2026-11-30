@@ -15,7 +15,8 @@ namespace ZoneFvg.Core.Tests;
 /// carries the six Level lines after the Night lines, in the cBot's order; the gold file and the
 /// four currency-pair files risk 0.6%, the Overnight file 0.5%; the new
 /// <c>xauusd-levelbreak.cbotset.example</c> equals the gold file except <c>EntryMode</c> and its
-/// heartbeat line; the two 2-Step Challenge files gained only the Level lines; and every file,
+/// heartbeat line; the two 2-Step Challenge files gained only the Level lines (WP47, PLT-024: and
+/// the two new lines and the values of row CA); and every file,
 /// read line by line and run through the core's own functions as the cBot's
 /// <c>BuildParameters</c> does, is accepted and gives its pinned parameter hash. The parameter
 /// hashes and the two file checksums were computed outside the code under test with Python's
@@ -85,8 +86,11 @@ public class Plt023ParameterFilesTests
 
     [Fact]
     [Trait("Req", "PLT-023")]
-    public void ParameterFiles_TheNineFilesOfRowBuAreThere_AndNoLevelBreakChallengeFile()
+    [Trait("Req", "PLT-024")]
+    public void ParameterFiles_TheNineFilesOfRowBuAreThere_AndTheLevelBreakFilesOfRowsCaAndCb()
     {
+        // WP47 (PLT-024, rows CA and CB): the LevelBreak Challenge file that row BU did not make is there now, with the
+        // LevelBreak file of the funded stage; the files themselves are tested in Plt024DrawdownFilesTests.
         string folder = Path.Combine(RepositoryRoot(), "deploy", "params");
         string[] names = Directory.GetFiles(folder).Select(path => Path.GetFileName(path)).ToArray();
 
@@ -95,8 +99,10 @@ public class Plt023ParameterFilesTests
             Assert.Contains(name + ".cbotset.example", names);
         }
 
-        Assert.DoesNotContain(names, name => name.Contains("levelbreak", StringComparison.OrdinalIgnoreCase) && name.Contains("challenge", StringComparison.OrdinalIgnoreCase));
-        Assert.Single(names, name => name.Contains("levelbreak", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(names, name => name == "xauusd-levelbreak-challenge2step.cbotset.example");
+        Assert.Equal(
+            new[] { "xauusd-levelbreak-challenge2step.cbotset.example", "xauusd-levelbreak-funded2step.cbotset.example", "xauusd-levelbreak.cbotset.example" },
+            names.Where(name => name.Contains("levelbreak", StringComparison.OrdinalIgnoreCase)).OrderBy(name => name, StringComparer.Ordinal).ToArray());
     }
 
     // ------------------------------------------------------------------ the Level lines
@@ -108,8 +114,10 @@ public class Plt023ParameterFilesTests
         foreach (string name in AllFiles)
         {
             string[] lines = ParameterFile(name);
+            // WP47 (PLT-024): RangeTrendConfirm before the Night lines moves them one line down (18 until v0.21), and
+            // LevelStaleHours follows the six Level lines; EntryModel comes after it. 109 lines (107 until v0.21).
             int night = Array.IndexOf(lines, "NightOrderMinutes=60");
-            Assert.Equal(18, night);
+            Assert.Equal(19, night);
             for (int i = 0; i < LevelLines.Length; i++)
             {
                 Assert.Single(lines, l => l == LevelLines[i]);
@@ -117,10 +125,11 @@ public class Plt023ParameterFilesTests
                 Assert.Equal(LevelLines[i], lines[night + 1 + i]);
             }
 
-            Assert.Equal("EntryModel=Fvg", lines[night + 1 + LevelLines.Length]);
-            Assert.Equal(6, lines.Count(l => l.StartsWith("Level", StringComparison.Ordinal)));
+            Assert.Equal("LevelStaleHours=5.0", lines[night + 1 + LevelLines.Length]);
+            Assert.Equal("EntryModel=Fvg", lines[night + 2 + LevelLines.Length]);
+            Assert.Equal(7, lines.Count(l => l.StartsWith("Level", StringComparison.Ordinal)));
             Assert.Equal(7, lines.Count(l => l.StartsWith("Night", StringComparison.Ordinal)));
-            Assert.Equal(107, lines.Length);
+            Assert.Equal(109, lines.Length);
         }
     }
 
@@ -169,23 +178,23 @@ public class Plt023ParameterFilesTests
 
     [Theory]
     [Trait("Req", "PLT-023")]
-    [InlineData("xauusd", "RiskPercent=0.6")]
-    [InlineData("xauusd-levelbreak", "RiskPercent=0.6")]
-    [InlineData("xauusd-overnight", "RiskPercent=0.5")]
-    [InlineData("audusd", "RiskPercent=0.6")]
-    [InlineData("eurusd", "RiskPercent=0.6")]
-    [InlineData("gbpusd", "RiskPercent=0.6")]
-    [InlineData("usdjpy", "RiskPercent=0.6")]
-    [InlineData("xauusd-challenge2step", "RiskPercent=1.25")]
-    [InlineData("xauusd-overnight-challenge2step", "RiskPercent=1.25")]
-    public void ParameterFiles_TheRiskLine_IsTheOneOfRowBt(string name, string risk)
+    [InlineData("xauusd", "RiskPercent=0.6", "DrawdownBrakePercent=0.0")]
+    [InlineData("xauusd-levelbreak", "RiskPercent=0.6", "DrawdownBrakePercent=0.0")]
+    [InlineData("xauusd-overnight", "RiskPercent=0.5", "DrawdownBrakePercent=0.0")]
+    [InlineData("audusd", "RiskPercent=0.6", "DrawdownBrakePercent=0.0")]
+    [InlineData("eurusd", "RiskPercent=0.6", "DrawdownBrakePercent=0.0")]
+    [InlineData("gbpusd", "RiskPercent=0.6", "DrawdownBrakePercent=0.0")]
+    [InlineData("usdjpy", "RiskPercent=0.6", "DrawdownBrakePercent=0.0")]
+    [InlineData("xauusd-challenge2step", "RiskPercent=1.25", "DrawdownBrakePercent=4.0")] // row CA: the risk of row BN, the brake on
+    [InlineData("xauusd-overnight-challenge2step", "RiskPercent=1.0", "DrawdownBrakePercent=4.0")] // row CA: 1.25 until v0.21
+    public void ParameterFiles_TheRiskLine_IsTheOneOfRowBt(string name, string risk, string brake)
     {
         string[] lines = ParameterFile(name);
 
         Assert.Single(lines, l => l.StartsWith("RiskPercent=", StringComparison.Ordinal));
         Assert.Single(lines, l => l == risk);
         Assert.Equal("MaxSpreadPips=0.0", lines[Array.IndexOf(lines, risk) - 1]);
-        Assert.Equal("DrawdownBrakePercent=0.0", lines[Array.IndexOf(lines, risk) + 1]);
+        Assert.Equal(brake, lines[Array.IndexOf(lines, risk) + 1]);
         Assert.Single(lines, l => l == "LadderEnabled=false");
         Assert.Single(lines, l => l == "SizingPlan=Ladder");
     }
@@ -294,26 +303,45 @@ public class Plt023ParameterFilesTests
 
     [Theory]
     [Trait("Req", "PLT-023")]
-    [InlineData("xauusd-challenge2step", "a01c7137203a63ec28b55eae4acac028e8f430c5aa59dd904fa1389f28ca80e6")]
-    [InlineData("xauusd-overnight-challenge2step", "ab286c8791880e225e55fd28462f6ddc3a1e9ba26e558214310af86549a763bb")]
-    public void ChallengeFiles_DifferFromTheirStateBeforeOnlyByTheSixLevelLines(string name, string sha256Before)
+    [Trait("Req", "PLT-024")]
+    [InlineData("xauusd-challenge2step", "RiskPercent=1.25", "a01c7137203a63ec28b55eae4acac028e8f430c5aa59dd904fa1389f28ca80e6")]
+    [InlineData("xauusd-overnight-challenge2step", "RiskPercent=1.0", "ab286c8791880e225e55fd28462f6ddc3a1e9ba26e558214310af86549a763bb")]
+    public void ChallengeFiles_DifferFromTheirStateBeforeOnlyByTheLevelLinesTheTwoLinesOfWp47AndTheValuesOfRowCa(string name, string riskNow, string sha256Before)
     {
-        // The checksum is that of the file at the commit before WP46 (lines ended by a line feed, UTF-8).
+        // The checksum is that of the file at the commit before WP46 (lines ended by a line feed, UTF-8). WP46 added the
+        // six Level lines; WP47 (PLT-024) added RangeTrendConfirm and LevelStaleHours and set the values of row CA, each
+        // of which is mapped back here to its value before: 1.25 risk, no monthly limit, a 2% daily budget, no brake.
+        var before = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [riskNow] = "RiskPercent=1.25",
+            ["MonthlyLossLimitPercent=2.0"] = "MonthlyLossLimitPercent=0.0",
+            ["DailyLossLimitPercent=2.5"] = "DailyLossLimitPercent=2.0",
+            ["DrawdownBrakePercent=4.0"] = "DrawdownBrakePercent=0.0",
+            ["DrawdownBrakeFactor=0.25"] = "DrawdownBrakeFactor=0.5",
+        };
         string[] lines = ParameterFile(name);
-        string[] without = lines.Where(line => !LevelLines.Contains(line)).ToArray();
+        string[] without = lines
+            .Where(line => !LevelLines.Contains(line) && line != "RangeTrendConfirm=true" && line != "LevelStaleHours=5.0")
+            .Select(line => before.TryGetValue(line, out string? old) ? old : line)
+            .ToArray();
 
-        Assert.Equal(107, lines.Length);
+        Assert.Equal(109, lines.Length);
         Assert.Equal(101, without.Length);
+        Assert.All(before.Keys, line => Assert.Single(lines, l => l == line));
         Assert.Equal(sha256Before, Sha256OfLines(without));
         Assert.NotEqual(sha256Before, Sha256OfLines(lines));
     }
 
     [Theory]
     [Trait("Req", "PLT-023")]
-    [InlineData("xauusd", "xauusd-challenge2step", "RiskPercent=0.6")]
-    [InlineData("xauusd-overnight", "xauusd-overnight-challenge2step", "RiskPercent=0.5")]
-    public void ChallengeFiles_KeepEveryValueOfRowBn_125PercentAmongThem(string instantName, string challengeName, string instantRisk)
+    [Trait("Req", "PLT-024")]
+    [InlineData("xauusd", "xauusd-challenge2step", "RiskPercent=0.6", "RiskPercent=1.25")]
+    [InlineData("xauusd-overnight", "xauusd-overnight-challenge2step", "RiskPercent=0.5", "RiskPercent=1.0")]
+    [InlineData("xauusd-levelbreak", "xauusd-levelbreak-challenge2step", "RiskPercent=0.6", "RiskPercent=0.5")]
+    public void ChallengeFiles_DifferFromTheirInstantFileByTheValuesOfRowCa(string instantName, string challengeName, string instantRisk, string challengeRisk)
     {
+        // Row CA (WP47) replaces the risk values of row BN: the monthly limit is 2% as in the Instant file (0% before), the
+        // daily budget 2.5%, the brake 4% with a quarter of the risk; the account values of row BN stay.
         string[] instant = ParameterFile(instantName);
         string[] challenge = ParameterFile(challengeName);
 
@@ -322,8 +350,10 @@ public class Plt023ParameterFilesTests
         Assert.Equal(
             new[]
             {
-                (instantRisk, "RiskPercent=1.25"),
-                ("MonthlyLossLimitPercent=2.0", "MonthlyLossLimitPercent=0.0"),
+                (instantRisk, challengeRisk),
+                ("DrawdownBrakePercent=0.0", "DrawdownBrakePercent=4.0"),
+                ("DrawdownBrakeFactor=0.5", "DrawdownBrakeFactor=0.25"),
+                ("DailyLossLimitPercent=2.0", "DailyLossLimitPercent=2.5"),
                 ("InitialCapital=100000.0", "InitialCapital=200000.0"),
                 ("FtmoDailyLossPercent=3.0", "FtmoDailyLossPercent=5.0"),
                 ("FtmoMaxLossMode=TrailingBalance", "FtmoMaxLossMode=Static"),
@@ -334,7 +364,9 @@ public class Plt023ParameterFilesTests
 
     // ------------------------------------------------------------------ the files through the core, as the cBot builds its parameters
 
-    private static BotParameters FromFile(string name, string symbol, string baseAsset, string quote, double pip)
+    // WP47 (PLT-024): internal so that Plt024DrawdownFilesTests reads the new files the same way; it reads the two new
+    // lines as the cBot's BuildParameters does.
+    internal static BotParameters FromFile(string name, string symbol, string baseAsset, string quote, double pip)
     {
         Dictionary<string, string> v = Values(name);
         double Number(string key) => double.Parse(v[key], NumberStyles.Float, CultureInfo.InvariantCulture);
@@ -384,8 +416,10 @@ public class Plt023ParameterFilesTests
             EntryExpiryBars = Whole("EntryExpiryBars"),
         };
         SessionRangeParameters sessionRange = SessionRangeText.Build(v["RangeStartNy"], v["RangeEndNy"], v["RangeLastEntryNy"], v["RangeExitNy"], Number("RangeMinWidthAtr"), Number("RangeStopAtr"), Whole("RangeTrendFastEma"));
+        sessionRange = SessionRangeText.WithConfirm(sessionRange, Flag("RangeTrendConfirm"));
         OvernightParameters overnight = OvernightText.Build(v["NightEntryNy"], v["NightLatestNy"], v["NightExitNy"], Number("NightEntryBufferAtr"), Number("NightStopAtr"), Number("NightTargetR"), Whole("NightOrderMinutes"));
         LevelBreakParameters levelBreak = LevelBreakText.Build(Whole("LevelLookbackDays"), Whole("LevelTrendFastEma"), v["LevelStartNy"], v["LevelLastEntryNy"], v["LevelExitNy"], Number("LevelStopAtr"));
+        levelBreak = LevelBreakText.WithStaleHours(levelBreak, Number("LevelStaleHours"));
         ChochParameters? choch = ChochText.Build(v["EntryModel"], mode, Flag("RequireSweep"), Whole("ChochWindowBars"), Flag("ChochUseBias"), Flag("ChochStopAtDistal"), Number("ChochTargetBufferAtr"), profile.ChochMinStopPips, Number("MinRewardRisk"));
 
         var parameters = new BotParameters
@@ -436,31 +470,35 @@ public class Plt023ParameterFilesTests
         return parameters;
     }
 
-    private static string HashOf(BotParameters parameters)
+    internal static string HashOf(BotParameters parameters)
     {
         return ParameterHash.Compute(parameters.Signal, parameters.Execution, parameters.Breakout, parameters.SessionRange, parameters.Choch, parameters.SymbolProfile, parameters.Overnight, parameters.LevelBreak);
     }
 
+    // WP47 (PLT-024): the hashes of the SessionRange and the LevelBreak files carry RangeTrendConfirm=true and
+    // LevelStaleHours=5 (1707751a and 6c676875 until v0.21; computed with hashlib, script in the pull request of WP47);
+    // the Overnight hash does not change. The Challenge files take the values of row CA.
     [Theory]
     [Trait("Req", "PLT-023")]
-    [InlineData("xauusd", 1.0, EntryMode.SessionRange, 0.6, "1707751a")]
-    [InlineData("xauusd", 0.01, EntryMode.SessionRange, 0.6, "1707751a")]
-    [InlineData("xauusd-overnight", 1.0, EntryMode.Overnight, 0.5, "caac2d93")]
-    [InlineData("xauusd-overnight", 0.01, EntryMode.Overnight, 0.5, "caac2d93")]
-    [InlineData("xauusd-levelbreak", 1.0, EntryMode.LevelBreak, 0.6, "6c676875")]
-    [InlineData("xauusd-levelbreak", 0.01, EntryMode.LevelBreak, 0.6, "6c676875")]
-    [InlineData("xauusd-challenge2step", 1.0, EntryMode.SessionRange, 1.25, "1707751a")]
-    [InlineData("xauusd-challenge2step", 0.01, EntryMode.SessionRange, 1.25, "1707751a")]
-    [InlineData("xauusd-overnight-challenge2step", 1.0, EntryMode.Overnight, 1.25, "caac2d93")]
-    [InlineData("xauusd-overnight-challenge2step", 0.01, EntryMode.Overnight, 1.25, "caac2d93")]
-    public void GoldFiles_ThroughTheCore_AcceptedWithTheModeTheRiskAndThePinnedHash(string name, double pip, EntryMode mode, double riskPercent, string hash)
+    [Trait("Req", "PLT-024")]
+    [InlineData("xauusd", 1.0, EntryMode.SessionRange, 0.6, 0.0, "ce28e5f0")]
+    [InlineData("xauusd", 0.01, EntryMode.SessionRange, 0.6, 0.0, "ce28e5f0")]
+    [InlineData("xauusd-overnight", 1.0, EntryMode.Overnight, 0.5, 0.0, "caac2d93")]
+    [InlineData("xauusd-overnight", 0.01, EntryMode.Overnight, 0.5, 0.0, "caac2d93")]
+    [InlineData("xauusd-levelbreak", 1.0, EntryMode.LevelBreak, 0.6, 0.0, "305b6342")]
+    [InlineData("xauusd-levelbreak", 0.01, EntryMode.LevelBreak, 0.6, 0.0, "305b6342")]
+    [InlineData("xauusd-challenge2step", 1.0, EntryMode.SessionRange, 1.25, 4.0, "ce28e5f0")]
+    [InlineData("xauusd-challenge2step", 0.01, EntryMode.SessionRange, 1.25, 4.0, "ce28e5f0")]
+    [InlineData("xauusd-overnight-challenge2step", 1.0, EntryMode.Overnight, 1.0, 4.0, "caac2d93")]
+    [InlineData("xauusd-overnight-challenge2step", 0.01, EntryMode.Overnight, 1.0, 4.0, "caac2d93")]
+    public void GoldFiles_ThroughTheCore_AcceptedWithTheModeTheRiskAndThePinnedHash(string name, double pip, EntryMode mode, double riskPercent, double brake, string hash)
     {
         BotParameters parameters = FromFile(name, "XAUUSD", "XAU", "USD", pip);
 
         Assert.Equal(mode, parameters.Mode);
         Assert.Equal(riskPercent, parameters.Risk.RiskPercent);
         Assert.False(parameters.Risk.LadderEnabled);
-        Assert.Equal(0.0, parameters.Risk.DrawdownBrakePercent);
+        Assert.Equal(brake, parameters.Risk.DrawdownBrakePercent);
         Assert.Null(parameters.Choch);
         Assert.Equal(SymbolProfileKind.Gold, parameters.SymbolProfile!.Profile);
         Assert.True(parameters.SymbolProfile.MinStopPipsAuto);
@@ -476,7 +514,8 @@ public class Plt023ParameterFilesTests
     [InlineData("eurusd", "EURUSD", "EUR", "USD", 0.0001)]
     [InlineData("gbpusd", "GBPUSD", "GBP", "USD", 0.0001)]
     [InlineData("usdjpy", "USDJPY", "USD", "JPY", 0.01)]
-    public void CurrencyPairFiles_ThroughTheCore_AcceptedWithSessionRange06AndTheHash3280d399(string name, string symbol, string baseAsset, string quote, double pip)
+    [Trait("Req", "PLT-024")]
+    public void CurrencyPairFiles_ThroughTheCore_AcceptedWithSessionRange06AndTheHashEa7a63b5(string name, string symbol, string baseAsset, string quote, double pip)
     {
         BotParameters parameters = FromFile(name, symbol, baseAsset, quote, pip);
 
@@ -484,7 +523,9 @@ public class Plt023ParameterFilesTests
         Assert.Equal(0.6, parameters.Risk.RiskPercent);
         Assert.Equal(SymbolProfileKind.Fx, parameters.SymbolProfile!.Profile);
         Assert.Equal(12.0, parameters.Execution.MinStopPips);
-        Assert.Equal("3280d399", HashOf(parameters));
+        // WP47 (PLT-024): with RangeTrendConfirm=true (3280d399 until v0.21).
+        Assert.True(parameters.SessionRange!.RangeTrendConfirm);
+        Assert.Equal("ea7a63b5", HashOf(parameters));
     }
 
     [Fact]
@@ -493,7 +534,8 @@ public class Plt023ParameterFilesTests
     {
         BotParameters parameters = FromFile("xauusd-levelbreak", "XAUUSD", "XAU", "USD", 0.01);
 
-        Assert.Equal(new LevelBreakParameters(), parameters.LevelBreak);
+        // WP47 (PLT-024): the file carries LevelStaleHours=5.0; every other Level value is the core default.
+        Assert.Equal(new LevelBreakParameters { LevelStaleHours = 5.0 }, parameters.LevelBreak);
         Assert.Null(parameters.SessionRange);
         Assert.Null(parameters.Overnight);
         Assert.Null(parameters.Breakout);

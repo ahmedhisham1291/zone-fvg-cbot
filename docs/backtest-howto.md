@@ -594,14 +594,40 @@ From spec v0.21 (rows BO to BW) gold runs as three instances on one account
 
 | Instance | File | `EntryMode` | `RiskPercent` | `hash=` in the `start` line |
 |---|---|---|---|---|
-| SessionRange | `deploy/params/xauusd.cbotset.example` | `SessionRange` (the default) | 0.6 (the default) | `1707751a` |
-| LevelBreak | `deploy/params/xauusd-levelbreak.cbotset.example` | `LevelBreak` | 0.6 (the default) | `6c676875` |
+| SessionRange | `deploy/params/xauusd.cbotset.example` | `SessionRange` (the default) | 0.6 (the default) | `ce28e5f0` |
+| LevelBreak | `deploy/params/xauusd-levelbreak.cbotset.example` | `LevelBreak` | 0.6 (the default) | `305b6342` |
 | Overnight | `deploy/params/xauusd-overnight.cbotset.example` | `Overnight` | 0.5 | `caac2d93` |
 
 The hashes are for all day and the automatic values, at a pip of 1 and of
 0.01. A log of a build before WP46 shows `2dea1bc3` (SessionRange) and
 `826c617f` (Overnight): the same settings with the smallest gold stop of
-8 USD.
+8 USD. A log of a build from WP46 to WP47 shows `1707751a` (SessionRange)
+and `6c676875` (LevelBreak): the same settings without the two drawdown
+rules of spec v0.22.
+
+**The two drawdown rules (spec v0.22, rows BX and BY) are on by default.**
+SessionRange trades only when yesterday's daily close is on the trend side
+of the 20-day average (`RangeTrendConfirm=true`; group "Entry mode", after
+`RangeTrendFastEma`). A LevelBreak position still below its entry (a sell:
+above it) five hours after the fill is closed at the first M15 bar five
+hours or more after the fill (`LevelStaleHours=5.0`; group "LevelBreak",
+after `LevelStopAtr`); the backtest log shows `action duty=level-stale`
+for each position it looks at. To backtest the rules of v0.21 set
+`RangeTrendConfirm` to false and `LevelStaleHours` to 0; the hashes are
+then `1707751a` and `6c676875`. In the research (stand-in calendar) the
+confirmation took SessionRange from 206 trades and +47.0R (largest drawdown
+6.1R) to 142 trades and +52.2R (4.2R), and the five-hour exit took
+LevelBreak from +40.5R (8.7R) to +44.5R (3.8R) with fewer winners (58% to
+47%).
+
+**The 2-Step files.** For the FTMO 2-Step account there are three Challenge
+files and three funded files (deploy/README.md, "FTMO 2-Step, 200,000 USD:
+two stages"). They differ from the files above only in risk and account
+values, which are not in the hash, so a backtest of a stage file shows the
+same `hash=`. The risk and account values change the money results, not
+the R results. The drawdown brake of the Challenge files (`brake=4/0.25`)
+needs `RiskEpochDate` empty, so that the peak counts from the backtest's
+first day.
 
 The Overnight instance buys with a stop order just above the price at 18:15
 New York on Monday to Thursday evenings (the close of the 18:15 bar plus the
@@ -622,14 +648,14 @@ chart, with the same period and the same settings of step 17:
 
 24. **SessionRange:** the parameters of `xauusd.cbotset.example` (every
     default; `EntryMode` SessionRange, `RiskPercent` 0.6). The `start` line
-    shows `mode=SessionRange` and the hash `1707751a`. Save the log as
+    shows `mode=SessionRange` and the hash `ce28e5f0`. Save the log as
     `xauusd-sessionrange-log.txt` and the trades as `xauusd-sessionrange.csv`.
 25. **LevelBreak:** the same, with `EntryMode` set to `LevelBreak` and
     nothing else changed (the values of `xauusd-levelbreak.cbotset.example`;
-    the six `Level...` parameters of the group "LevelBreak" stay at their
-    defaults: 20, 20, 18:15, 12:00, 16:30, 2.0; `RiskPercent` 0.6).
+    the seven `Level...` parameters of the group "LevelBreak" stay at their
+    defaults: 20, 20, 18:15, 12:00, 16:30, 2.0, 5.0; `RiskPercent` 0.6).
     `EntryModel` stays `Fvg`: Choch is refused. The `start` line shows
-    `mode=LevelBreak` and the hash `6c676875`. Every trading day with a
+    `mode=LevelBreak` and the hash `305b6342`. Every trading day with a
     setup writes one `signal` line with `zone=LH-yyyyMMdd` (buy) or
     `zone=LL-yyyyMMdd` (sell), `kind=levelbreak` and `level=` the traded
     level; a day without a direction or without the bars has none. Most orders

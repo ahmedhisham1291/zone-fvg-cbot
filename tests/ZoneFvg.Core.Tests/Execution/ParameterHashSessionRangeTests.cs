@@ -33,6 +33,7 @@ public class ParameterHashSessionRangeTests
         ["MinWidthAtr"] = "RangeMinWidthAtr",
         ["RangeEndNy"] = "RangeEndNy",
         ["RangeStartNy"] = "RangeStartNy",
+        ["RangeTrendConfirm"] = "RangeTrendConfirm",
         ["RangeTrendFastEma"] = "RangeTrendFastEma",
         ["StopAtrMult"] = "RangeStopAtr",
     };
@@ -53,6 +54,7 @@ public class ParameterHashSessionRangeTests
         {
             int i => i + 1,
             double d => d + 0.125,
+            bool b => !b, // WP47 (SIG-045): RangeTrendConfirm
             TimeSpan t => t + TimeSpan.FromMinutes(15.0),
             _ => throw new XunitException("No change rule for " + property.Name + " of type " + property.PropertyType.Name + ": add one to this test."),
         };
@@ -125,7 +127,7 @@ public class ParameterHashSessionRangeTests
 
         Assert.Equal(CanonicalNames.Keys.OrderBy(name => name, StringComparer.Ordinal).ToArray(), names);
         string text = ParameterHash.Canonical(new SignalParameters(), new ExecutionParameters(), null, new SessionRangeParameters());
-        foreach (string name in CanonicalNames.Values.Where(name => name != "RangeTrendFastEma"))
+        foreach (string name in CanonicalNames.Values.Where(name => name != "RangeTrendFastEma" && name != "RangeTrendConfirm"))
         {
             Assert.Contains(";" + name + "=", text, StringComparison.Ordinal);
         }
@@ -133,6 +135,10 @@ public class ParameterHashSessionRangeTests
         // SIG-042 (row AY): RangeTrendFastEma is written only when it is not 0, so it is checked in the text with 20.
         string withFast = ParameterHash.Canonical(new SignalParameters(), new ExecutionParameters(), null, new SessionRangeParameters { RangeTrendFastEma = 20 });
         Assert.Contains(";RangeTrendFastEma=", withFast, StringComparison.Ordinal);
+
+        // WP47 (SIG-045, row BX): RangeTrendConfirm is written only when it is true, so it is checked in the text with true.
+        string withConfirm = ParameterHash.Canonical(new SignalParameters(), new ExecutionParameters(), null, new SessionRangeParameters { RangeTrendFastEma = 20, RangeTrendConfirm = true });
+        Assert.Contains(";RangeTrendConfirm=", withConfirm, StringComparison.Ordinal);
     }
 
     [Theory]

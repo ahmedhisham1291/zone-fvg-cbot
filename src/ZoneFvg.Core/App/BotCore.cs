@@ -501,6 +501,7 @@ public sealed class BotCore
         WeekendDuty();
         RangeVoidDuty(voided);
         RangeExitDuty(now, close);
+        LevelStaleDuty(close);
         UpdateCalendar(now);
         ApplyState("M15 bar closed at " + Minute(close), now);
         ResolvePending(guard, now, noResend);
@@ -1264,6 +1265,33 @@ public sealed class BotCore
             // One line per day, not per minute.
             _rangeExitDeferredDay = now.Date;
             Write(duty, ("event", "deferred"), ("reason", "market-closed"));
+        }
+    }
+
+    // EXE-035 (spec 3.11 "Five-hour exit", row BY): in LevelBreak mode with LevelStaleHours above 0, at a live M15 bar only.
+    // BarClosed is the live path: the bars that recovery replays go to the signal engine with replay true and never come
+    // here, a bar that was already processed is ignored before the duties, and a bar fed while recovering or
+    // disconnected returns early. No state is kept: the trade manager reads the positions and the quote from the broker.
+    // One line per examined position, with the entry time, the entry price and the quote.
+    private void LevelStaleDuty(DateTime barClose)
+    {
+        double hours = _levelBreak?.LevelStaleHours ?? 0.0;
+        if (hours <= 0.0)
+        {
+            return;
+        }
+
+        foreach (LevelStaleCheck check in _trades.LevelStale(barClose, hours))
+        {
+            Write(
+                "action",
+                ("duty", "level-stale"),
+                ("id", check.Id.ToString(CultureInfo.InvariantCulture)),
+                ("outcome", check.Outcome.ToString()),
+                ("side", check.Side.ToString()),
+                ("entryTime", JournalFormat.Time(check.EntryTimeUtc)),
+                ("entry", JournalFormat.Price(check.EntryPrice)),
+                (check.Side == Side.Buy ? "bid" : "ask", JournalFormat.Price(check.Quote)));
         }
     }
 

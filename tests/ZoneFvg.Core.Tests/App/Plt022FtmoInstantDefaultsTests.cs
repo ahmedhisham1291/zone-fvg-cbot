@@ -185,10 +185,12 @@ public class Plt022FtmoInstantDefaultsTests
 
     [Theory]
     [Trait("Req", "PLT-022")]
-    [InlineData("xauusd", "xauusd-challenge2step", "RiskPercent=0.6")]
-    [InlineData("xauusd-overnight", "xauusd-overnight-challenge2step", "RiskPercent=0.5")]
-    public void ChallengeFiles_EqualTheInstantFileApartFromTheSixLinesOfRowBn(string instantName, string challengeName, string instantRisk)
+    [Trait("Req", "PLT-024")]
+    [InlineData("xauusd", "xauusd-challenge2step", "RiskPercent=0.6", "RiskPercent=1.25")]
+    [InlineData("xauusd-overnight", "xauusd-overnight-challenge2step", "RiskPercent=0.5", "RiskPercent=1.0")]
+    public void ChallengeFiles_EqualTheInstantFileApartFromTheLinesOfRowsBnAndCa(string instantName, string challengeName, string instantRisk, string challengeRisk)
     {
+        // WP47 (PLT-024): row CA replaces the risk values of row BN (1.25% in both files and no monthly limit until v0.21).
         string[] instant = ParameterFile(instantName);
         string[] challenge = ParameterFile(challengeName);
 
@@ -197,8 +199,10 @@ public class Plt022FtmoInstantDefaultsTests
         Assert.Equal(
             new[]
             {
-                (instantRisk, "RiskPercent=1.25"),
-                ("MonthlyLossLimitPercent=2.0", "MonthlyLossLimitPercent=0.0"),
+                (instantRisk, challengeRisk),
+                ("DrawdownBrakePercent=0.0", "DrawdownBrakePercent=4.0"),
+                ("DrawdownBrakeFactor=0.5", "DrawdownBrakeFactor=0.25"),
+                ("DailyLossLimitPercent=2.0", "DailyLossLimitPercent=2.5"),
                 ("InitialCapital=100000.0", "InitialCapital=200000.0"),
                 ("FtmoDailyLossPercent=3.0", "FtmoDailyLossPercent=5.0"),
                 ("FtmoMaxLossMode=TrailingBalance", "FtmoMaxLossMode=Static"),
@@ -209,9 +213,10 @@ public class Plt022FtmoInstantDefaultsTests
 
     [Theory]
     [Trait("Req", "PLT-022")]
-    [InlineData("xauusd-challenge2step", "EntryMode=SessionRange")]
-    [InlineData("xauusd-overnight-challenge2step", "EntryMode=Overnight")]
-    public void ChallengeFiles_CarryTheKeysOfRowBmOnceWithThe2StepValues(string name, string mode)
+    [Trait("Req", "PLT-024")]
+    [InlineData("xauusd-challenge2step", "EntryMode=SessionRange", "RiskPercent=1.25")]
+    [InlineData("xauusd-overnight-challenge2step", "EntryMode=Overnight", "RiskPercent=1.0")]
+    public void ChallengeFiles_CarryTheKeysOfRowBmOnceWithThe2StepValues(string name, string mode, string risk)
     {
         string[] lines = ParameterFile(name);
         string[] expected =
@@ -229,9 +234,10 @@ public class Plt022FtmoInstantDefaultsTests
             previous = at;
         }
 
+        // WP47 (PLT-024, row CA): the risk of each file and the monthly limit of 2% (1.25 in both and 0.0 until v0.21).
         Assert.Equal(mode, lines[0]);
-        Assert.Single(lines, l => l == "RiskPercent=1.25");
-        Assert.Single(lines, l => l == "MonthlyLossLimitPercent=0.0");
+        Assert.Single(lines, l => l == risk);
+        Assert.Single(lines, l => l == "MonthlyLossLimitPercent=2.0");
         Assert.Single(lines, l => l == "EntryModel=Fvg");
     }
 

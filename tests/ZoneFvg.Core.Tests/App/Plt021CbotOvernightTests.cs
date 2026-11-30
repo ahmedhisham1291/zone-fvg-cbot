@@ -70,8 +70,13 @@ public class Plt021CbotOvernightTests
     [Trait("Req", "PLT-021")]
     public void Bot_TheSevenNightParameters_DeclaredOnceInOrderDirectlyAfterRangeTrendFastEma()
     {
+        // WP47 (PLT-024): RangeTrendConfirm is declared directly after RangeTrendFastEma, so the Night parameters now
+        // follow RangeTrendConfirm.
         string source = BotSource();
-        int previous = Once(source, "[Parameter(\"RangeTrendFastEma\", DefaultValue = 20, Group = \"Entry mode\")]");
+        int fast = Once(source, "[Parameter(\"RangeTrendFastEma\", DefaultValue = 20, Group = \"Entry mode\")]");
+        int previous = Once(source, "[Parameter(\"RangeTrendConfirm\", DefaultValue = true, Group = \"Entry mode\")]");
+        Assert.True(fast < previous);
+        Assert.DoesNotContain("[Parameter(", source.Substring(fast + 1, previous - fast - 1), StringComparison.Ordinal);
         foreach (string declaration in NightDeclarations)
         {
             int at = Once(source, declaration);
@@ -264,15 +269,19 @@ public class Plt021CbotOvernightTests
             string[] lines = ParameterFile(name);
             int at = Array.IndexOf(lines, "RangeTrendFastEma=20");
             Assert.Equal(11, at);
+            // WP47 (PLT-024): RangeTrendConfirm=true comes first, so the Night lines start at +2 (+1 until v0.21).
+            Assert.Equal("RangeTrendConfirm=true", lines[at + 1]);
             for (int i = 0; i < NightLines.Length; i++)
             {
                 Assert.Single(lines, l => l == NightLines[i]);
-                Assert.Equal(NightLines[i], lines[at + 1 + i]);
+                Assert.Equal(NightLines[i], lines[at + 2 + i]);
             }
 
             // WP46 (PLT-023): the six Level lines now follow the Night lines; EntryModel comes after them.
-            Assert.Equal("LevelLookbackDays=20", lines[at + 1 + NightLines.Length]);
-            Assert.Equal("EntryModel=Fvg", lines[at + 7 + NightLines.Length]);
+            // WP47 (PLT-024): LevelStaleHours=5.0 follows the Level lines, before EntryModel.
+            Assert.Equal("LevelLookbackDays=20", lines[at + 2 + NightLines.Length]);
+            Assert.Equal("LevelStaleHours=5.0", lines[at + 8 + NightLines.Length]);
+            Assert.Equal("EntryModel=Fvg", lines[at + 9 + NightLines.Length]);
             Assert.Single(lines, l => l == "DrawdownBrakePercent=0.0");
             Assert.DoesNotContain(lines, l => l.StartsWith("DrawdownBrakePercent=", StringComparison.Ordinal) && l != "DrawdownBrakePercent=0.0");
             Assert.Equal(7, lines.Count(l => l.StartsWith("Night", StringComparison.Ordinal)));

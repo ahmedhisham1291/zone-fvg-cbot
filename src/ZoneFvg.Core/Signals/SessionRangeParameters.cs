@@ -49,6 +49,16 @@ public sealed record SessionRangeParameters
     public int RangeTrendFastEma { get; init; }
 
     /// <summary>
+    /// SIG-045 (spec 3.8 and row BX of v0.22, spec RangeTrendConfirm): with true the direction of
+    /// <see cref="RangeTrendFastEma"/> is long only when the close of the last closed D1 bar is also
+    /// above D1 EMA(RangeTrendFastEma), short only when it is below it; a close equal to it within
+    /// the price tolerance gives no setup. False, the core default, switches it off, so every
+    /// existing decision and hash is unchanged. That true needs RangeTrendFastEma above 0 is checked
+    /// by <c>BotParameters.Validate</c> in SessionRange mode.
+    /// </summary>
+    public bool RangeTrendConfirm { get; init; }
+
+    /// <summary>
     /// Checks every value and throws for the first one that is out of range, in this order
     /// (SIG-032): RangeStartNy, RangeEndNy, LastEntryNy and ExitNy each a time of day from 00:00
     /// up to but not including 24:00 on a 15-minute boundary; then, in the order of the trading

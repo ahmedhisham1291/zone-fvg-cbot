@@ -87,6 +87,10 @@ namespace cAlgo.Robots
         [Parameter("RangeTrendFastEma", DefaultValue = 20, Group = "Entry mode")]
         public int RangeTrendFastEma { get; set; }
 
+        /// <summary>SessionRange: the last closed D1 close must also be above (long) or below (short) D1 EMA(RangeTrendFastEma), and true needs RangeTrendFastEma above 0 (PLT-024, SIG-045, spec 3.8 and row BX of v0.22).</summary>
+        [Parameter("RangeTrendConfirm", DefaultValue = true, Group = "Entry mode")]
+        public bool RangeTrendConfirm { get; set; }
+
         /// <summary>Overnight: the evaluation bar closes at or after this New York time, HH:mm (PLT-021, SIG-043, spec 3.10).</summary>
         [Parameter("NightEntryNy", DefaultValue = "18:15", Group = "Overnight")]
         public string NightEntryNy { get; set; } = "18:15";
@@ -138,6 +142,10 @@ namespace cAlgo.Robots
         /// <summary>LevelBreak: stop distance in ATR(H4), greater than 0 and at most 10 (PLT-023, SIG-044, spec 3.11).</summary>
         [Parameter("LevelStopAtr", DefaultValue = 2.0, Group = "LevelBreak")]
         public double LevelStopAtr { get; set; }
+
+        /// <summary>LevelBreak: hours after the entry at which a position on the losing side of its entry is closed, 0 = off, from 0 to 24 (PLT-024, EXE-035, spec 3.11 and row BY of v0.22).</summary>
+        [Parameter("LevelStaleHours", DefaultValue = 5.0, Group = "LevelBreak")]
+        public double LevelStaleHours { get; set; }
 
         /// <summary>Entry model of ZoneFvg mode, Fvg (the default from spec v0.16, PLT-020) or Choch (PLT-016, spec 3.9 and 7). Choch needs EntryMode ZoneFvg.</summary>
         [Parameter("EntryModel", DefaultValue = "Fvg", Group = "Entry model")]
@@ -767,6 +775,10 @@ namespace cAlgo.Robots
             // SIG-042: RangeTrendFastEma goes with them; that it is below BiasEmaPeriod is checked by BotParameters.Validate.
             SessionRangeParameters sessionRange = SessionRangeText.Build(RangeStartNy, RangeEndNy, RangeLastEntryNy, RangeExitNy, RangeMinWidthAtr, RangeStopAtr, RangeTrendFastEma);
 
+            // PLT-024, SIG-045: RangeTrendConfirm joins them; that true needs RangeTrendFastEma above 0 is checked in
+            // SessionRange mode, by BotParameters.Validate.
+            sessionRange = SessionRangeText.WithConfirm(sessionRange, RangeTrendConfirm);
+
             // PLT-021: the seven Overnight values are parsed and checked in every mode, with the names cTrader
             // shows; they are passed to the core in Overnight mode only.
             OvernightParameters overnight = OvernightText.Build(NightEntryNy, NightLatestNy, NightExitNy, NightEntryBufferAtr, NightStopAtr, NightTargetR, NightOrderMinutes);
@@ -775,6 +787,9 @@ namespace cAlgo.Robots
             // shows; they are passed to the core in LevelBreak mode only. That LevelTrendFastEma is below
             // BiasEmaPeriod is checked in LevelBreak mode, by BotParameters.Validate (SIG-044).
             LevelBreakParameters levelBreak = LevelBreakText.Build(LevelLookbackDays, LevelTrendFastEma, LevelStartNy, LevelLastEntryNy, LevelExitNy, LevelStopAtr);
+
+            // PLT-024, EXE-035: LevelStaleHours joins them and is checked in every mode, with the name cTrader shows.
+            levelBreak = LevelBreakText.WithStaleHours(levelBreak, LevelStaleHours);
 
             // PLT-016: EntryModel and the seven Choch values are checked in every mode, with the names cTrader shows;
             // Choch with another EntryMode is refused. The values are passed to the core with EntryModel Choch only.

@@ -38,7 +38,8 @@ public class LevelBreakParametersTests
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(new[] { "LevelExitNy", "LevelLastEntryNy", "LevelLookbackDays", "LevelStartNy", "LevelStopAtr", "LevelTrendFastEma" }, actual);
+        // WP47 (EXE-035): LevelStaleHours is the seventh.
+        Assert.Equal(new[] { "LevelExitNy", "LevelLastEntryNy", "LevelLookbackDays", "LevelStaleHours", "LevelStartNy", "LevelStopAtr", "LevelTrendFastEma" }, actual);
     }
 
     // ------------------------------------------------------------------ LevelLookbackDays
