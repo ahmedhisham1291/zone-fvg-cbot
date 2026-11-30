@@ -27,9 +27,11 @@ values of your lines against this table and write down what you see.
 
 | Instance | File | `mode=` | `hash=` | Ends with | Seen (fill in) |
 |---|---|---|---|---|---|
-| SessionRange | `deploy/params/xauusd.cbotset.example` | `mode=SessionRange` | `hash=1707751a` | `brake=off` | |
-| LevelBreak | `deploy/params/xauusd-levelbreak.cbotset.example` | `mode=LevelBreak` | `hash=6c676875` | `brake=off` | |
+| SessionRange | `deploy/params/xauusd.cbotset.example` | `mode=SessionRange` | `hash=ce28e5f0` | `brake=off` | |
+| LevelBreak | `deploy/params/xauusd-levelbreak.cbotset.example` | `mode=LevelBreak` | `hash=305b6342` | `brake=off` | |
 | Overnight | `deploy/params/xauusd-overnight.cbotset.example` | `mode=Overnight` | `hash=caac2d93` | `brake=off` | |
+
+The SessionRange and LevelBreak hashes above are those of the files after WP47 (spec v0.22: `RangeTrendConfirm=true`, `LevelStaleHours=5.0`). Before WP47 they were `1707751a` and `6c676875`; a log line with an old hash means an old build or an old file.
 
 The hashes are those of the files as they are (all day, the four
 symbol-dependent values automatic), at a pip of 1 and of 0.01. The profile
