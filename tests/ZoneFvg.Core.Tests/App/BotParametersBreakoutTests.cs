@@ -38,7 +38,8 @@ public class BotParametersBreakoutTests
     {
         // WP34 (SIG-034) appends SessionRange as the third value; the first two keep their numbers.
         // WP43 (SIG-043) appends Overnight as the fourth value; the first three keep their numbers.
-        Assert.Equal(new[] { EntryMode.ZoneFvg, EntryMode.Breakout, EntryMode.SessionRange, EntryMode.Overnight }, Enum.GetValues<EntryMode>());
+        // WP46 (SIG-044) appends LevelBreak as the fifth value; the first four keep their numbers.
+        Assert.Equal(new[] { EntryMode.ZoneFvg, EntryMode.Breakout, EntryMode.SessionRange, EntryMode.Overnight, EntryMode.LevelBreak }, Enum.GetValues<EntryMode>());
         Assert.Equal(0, (int)EntryMode.ZoneFvg);
         Assert.Equal(1, (int)EntryMode.Breakout);
         Assert.Equal(2, (int)EntryMode.SessionRange);

@@ -21,7 +21,7 @@ public static class GoldProfileData
     public const string Label = "ZFVG|v1|XAUUSD|" + RecoveryData.ZoneId;
 
     /// <summary>The hash of the Choch defaults with gold's automatic values (ParameterHashProfileTests).</summary>
-    public const string Hash = "a2eedc3a";
+    public const string Hash = "db000201";
 
     public static readonly DateTime Start = ChochBotData.Start;
 

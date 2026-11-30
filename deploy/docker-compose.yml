@@ -118,9 +118,10 @@ services:
       - xauusd-data:/data
       - xauusd-logs:/logs
 
-  # Gold, second instance (spec v0.18 rows AZ to BB, PLT-021): EntryMode Overnight at 1.0% on the same
-  # account and symbol. Its own parameter file (params/xauusd-overnight/bot.cbotset, from
-  # deploy/params/xauusd-overnight.cbotset.example), storage, logs and heartbeat check.
+  # Gold, second instance (spec v0.18 rows AZ to BB, PLT-021): EntryMode Overnight on the same account
+  # and symbol, at 0.5% from spec v0.21 (row BT; 1.0% until v0.20). Its own parameter file
+  # (params/xauusd-overnight/bot.cbotset, from deploy/params/xauusd-overnight.cbotset.example),
+  # storage, logs and heartbeat check.
   xauusd-overnight:
     <<: *bot
     environment:
@@ -131,6 +132,21 @@ services:
       - ./params/xauusd-overnight:/mnt/params:ro
       - xauusd-overnight-data:/data
       - xauusd-overnight-logs:/logs
+
+  # Gold, third instance (spec v0.21 rows BO, BP and BU, PLT-023): EntryMode LevelBreak at 0.6% on the
+  # same account and symbol. Its own parameter file (params/xauusd-levelbreak/bot.cbotset, from
+  # deploy/params/xauusd-levelbreak.cbotset.example), storage, logs and heartbeat check. Each of the
+  # three gold instances holds its own one trade; the account limits count them together.
+  xauusd-levelbreak:
+    <<: *bot
+    environment:
+      <<: *env
+      SYMBOL: XAUUSD
+    volumes:
+      - ./algo/current:/mnt/algo:ro
+      - ./params/xauusd-levelbreak:/mnt/params:ro
+      - xauusd-levelbreak-data:/data
+      - xauusd-levelbreak-logs:/logs
 
 secrets:
   ctrader_password:
@@ -149,3 +165,5 @@ volumes:
   xauusd-logs:
   xauusd-overnight-data:
   xauusd-overnight-logs:
+  xauusd-levelbreak-data:
+  xauusd-levelbreak-logs:

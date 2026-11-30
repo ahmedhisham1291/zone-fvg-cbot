@@ -664,7 +664,7 @@ requirements:
     wp: WP46
     spec: "4.3"
     verify: unit
-    status: planned
+    status: implemented
     text: >-
       Entries per symbol per day by family (owner request of 2026-11-29,
       row BR). The circuit breaker "entries per symbol per CE(S)T day" of
@@ -2239,7 +2239,7 @@ requirements:
     wp: WP46
     spec: "3.11, 7"
     verify: unit
-    status: planned
+    status: implemented
     text: >-
       LevelBreak signal (owner request of 2026-11-29, row BO). A tracker in
       the core, fed closed M15 bars together with the direction, the level
@@ -2575,7 +2575,7 @@ requirements:
     wp: WP46
     spec: "3.6, 3.11, 5.1, 5.2, 5.3, 5.5, 8.3"
     verify: scenario
-    status: planned
+    status: implemented
     text: >-
       LevelBreak execution and one trade slot for each instance (owner
       request of 2026-11-29, rows BO, BP, BQ and BV). (a) The setup of
@@ -2656,7 +2656,7 @@ requirements:
     wp: WP46
     spec: "3.11, 6.1, 6.2"
     verify: scenario
-    status: planned
+    status: implemented
     text: >-
       No order beyond the calendar's coverage (decision of the orchestrating
       session of 2026-11-30 on the review of WP46, rows CD and CE; extends
@@ -2880,7 +2880,7 @@ requirements:
     wp: WP46
     spec: "3.11, 4.1, 7, 7.1, 10.2"
     verify: unit
-    status: planned
+    status: implemented
     text: >-
       LevelBreak in the cBot, gold's smallest stop and the risk of the gold
       files (rows BO, BS, BT, BU and BW). The cBot accepts EntryMode

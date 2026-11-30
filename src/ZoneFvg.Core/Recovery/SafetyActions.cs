@@ -28,10 +28,13 @@ public sealed class SafetyActions
     private readonly RequestCounter _counter;
     private readonly IExecutionEvents _events;
 
-    // EXE-033, row BA: true in an Overnight instance; the symbol's actions are limited to its own trades.
-    private readonly bool _overnight;
+    // EXE-034 (c), row BP: the family of the instance; the symbol's actions are limited to the trades of its own family.
+    private readonly TradeFamily _family;
 
-    /// <summary>Creates the actions of one instance (RSK-009, REC-009) that is not in Overnight mode.</summary>
+    /// <summary>
+    /// Creates the actions of one instance (RSK-009, REC-009) of the family
+    /// <see cref="TradeFamily.Other"/>: ZoneFvg, Breakout or SessionRange mode (EXE-034 (c)).
+    /// </summary>
     /// <param name="symbol">Symbol of this instance.</param>
     /// <param name="parameters">Execution parameters (FridayCloseUtc); validated here.</param>
     /// <param name="broker">Broker port.</param>
@@ -40,24 +43,26 @@ public sealed class SafetyActions
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">The symbol is empty.</exception>
     public SafetyActions(string symbol, ExecutionParameters parameters, IBroker broker, RequestCounter counter, IExecutionEvents events)
-        : this(symbol, parameters, broker, counter, events, false)
+        : this(symbol, parameters, broker, counter, events, TradeFamily.Other)
     {
     }
 
     /// <summary>
-    /// Creates the actions of one instance (RSK-009, REC-009, EXE-033). The weekend close and the
-    /// exposure check look only at the trades of the symbol the instance owns
-    /// (<see cref="InstanceScope.Owns"/>); the emergency close of the account is not limited.
+    /// Creates the actions of one instance (RSK-009, REC-009, EXE-034 (c)). The weekend close and
+    /// the exposure check look only at the trades of the symbol the instance owns
+    /// (<see cref="InstanceScope.Owns"/>), those of its <paramref name="family"/>; the emergency
+    /// close of the account is not limited.
     /// </summary>
     /// <param name="symbol">Symbol of this instance.</param>
     /// <param name="parameters">Execution parameters (FridayCloseUtc); validated here.</param>
     /// <param name="broker">Broker port.</param>
     /// <param name="counter">Request counter of this instance (RSK-010).</param>
     /// <param name="events">Hook for alerts.</param>
-    /// <param name="overnightInstance">True for an instance in Overnight mode (EXE-033).</param>
+    /// <param name="family">The family of the instance (EXE-034 (c)): LevelBreak, Overnight, or Other for every other mode.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">The symbol is empty.</exception>
-    public SafetyActions(string symbol, ExecutionParameters parameters, IBroker broker, RequestCounter counter, IExecutionEvents events, bool overnightInstance)
+    /// <exception cref="ArgumentOutOfRangeException">A parameter is out of range, or the family is not a defined one.</exception>
+    public SafetyActions(string symbol, ExecutionParameters parameters, IBroker broker, RequestCounter counter, IExecutionEvents events, TradeFamily family)
     {
         if (string.IsNullOrEmpty(symbol))
         {
@@ -71,7 +76,7 @@ public sealed class SafetyActions
         _broker = broker ?? throw new ArgumentNullException(nameof(broker));
         _counter = counter ?? throw new ArgumentNullException(nameof(counter));
         _events = events ?? throw new ArgumentNullException(nameof(events));
-        _overnight = overnightInstance;
+        _family = InstanceScope.Defined(family, nameof(family));
     }
 
     /// <summary>
@@ -87,12 +92,12 @@ public sealed class SafetyActions
             || nowUtc.DayOfWeek == DayOfWeek.Sunday;
     }
 
-    /// <summary>True when the broker holds a bot position or bot pending order on the symbol that the instance owns (REC-009, EXE-033).</summary>
+    /// <summary>True when the broker holds a bot position or bot pending order on the symbol that the instance owns (REC-009, EXE-034 (c)).</summary>
     /// <returns>True when there is something to close or cancel.</returns>
     public bool HasSymbolExposure()
     {
-        return _broker.GetPositions().Any(p => IsBotOn(p.Label, p.Symbol, _symbol) && InstanceScope.Owns(_overnight, p.Label))
-            || _broker.GetPendingOrders().Any(o => IsBotOn(o.Label, o.Symbol, _symbol) && InstanceScope.Owns(_overnight, o.Label));
+        return _broker.GetPositions().Any(p => IsBotOn(p.Label, p.Symbol, _symbol) && InstanceScope.Owns(_family, p.Label))
+            || _broker.GetPendingOrders().Any(o => IsBotOn(o.Label, o.Symbol, _symbol) && InstanceScope.Owns(_family, o.Label));
     }
 
     /// <summary>True when the broker reports the symbol's market open, so requests are accepted again (owner decision of 2026-11-16).</summary>
@@ -116,14 +121,14 @@ public sealed class SafetyActions
 
     /// <summary>
     /// Weekend close (REC-009, owner decision of 2026-11-16): cancels the bot pending orders of the
-    /// symbol, then closes its bot positions, of the trades the instance owns (EXE-033). The caller
-    /// checks that the market is open.
+    /// symbol, then closes its bot positions, of the trades the instance owns (EXE-034 (c)). The
+    /// caller checks that the market is open.
     /// </summary>
     /// <param name="reason">Why, for alerts.</param>
     /// <returns>One action per order and position, cancels first, each group ordered by id.</returns>
     public IReadOnlyList<TradeAction> CloseSymbolTrades(string reason)
     {
-        return CloseWhere((symbol, label) => string.Equals(symbol, _symbol, StringComparison.Ordinal) && InstanceScope.Owns(_overnight, label), reason);
+        return CloseWhere((symbol, label) => string.Equals(symbol, _symbol, StringComparison.Ordinal) && InstanceScope.Owns(_family, label), reason);
     }
 
     private IReadOnlyList<TradeAction> CloseWhere(Func<string, string, bool> filter, string reason)

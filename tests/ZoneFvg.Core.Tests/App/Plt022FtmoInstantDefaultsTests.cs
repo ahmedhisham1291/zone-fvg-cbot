@@ -178,15 +178,15 @@ public class Plt022FtmoInstantDefaultsTests
         string[] night = Without("xauusd-overnight");
         Assert.Equal(gold.Length, night.Length);
         string[] differences = night.Where((line, i) => line != gold[i]).ToArray();
-        Assert.Equal(new[] { "EntryMode=Overnight", "RiskPercent=1.0" }, differences);
+        Assert.Equal(new[] { "EntryMode=Overnight", "RiskPercent=0.5" }, differences);
     }
 
     // ------------------------------------------------------------------ the 2-Step Challenge files (row BN)
 
     [Theory]
     [Trait("Req", "PLT-022")]
-    [InlineData("xauusd", "xauusd-challenge2step", "RiskPercent=0.75")]
-    [InlineData("xauusd-overnight", "xauusd-overnight-challenge2step", "RiskPercent=1.0")]
+    [InlineData("xauusd", "xauusd-challenge2step", "RiskPercent=0.6")]
+    [InlineData("xauusd-overnight", "xauusd-overnight-challenge2step", "RiskPercent=0.5")]
     public void ChallengeFiles_EqualTheInstantFileApartFromTheSixLinesOfRowBn(string instantName, string challengeName, string instantRisk)
     {
         string[] instant = ParameterFile(instantName);
@@ -414,6 +414,6 @@ public class Plt022FtmoInstantDefaultsTests
     {
         BotParameters parameters = Defaults(1.0);
 
-        Assert.Equal("2dea1bc3", ParameterHash.Compute(parameters.Signal, parameters.Execution, null, parameters.SessionRange, null, parameters.SymbolProfile));
+        Assert.Equal("1707751a", ParameterHash.Compute(parameters.Signal, parameters.Execution, null, parameters.SessionRange, null, parameters.SymbolProfile));
     }
 }

@@ -19,3 +19,4 @@ after the owner has signed its record.
 | `WP28-entry-mode.md` | Entry mode in the cBot (PLT-012, PLT-013) |
 | `WP35-session-range.md` | SessionRange in the cBot and the gold backtest compared with the strategy search (PLT-015 in cTrader). It does not accept the mode (spec 14, question 4) |
 | `WP43-overnight-spread.md` | The Overnight cost gate (spec v0.18 row BD): gold's spread at ten or more Overnight entries on the Free Trial, before the Overnight instance trades on the Challenge |
+| `WP46-three-instances.md` | The three gold instances on the Free Trial (spec v0.21 rows BP, BQ and BW): ten or more trading days with SessionRange, LevelBreak and Overnight running together; no instance touches another's trade, no `SymbolBusy` because of another instance, the daily budget never above 2%; and, each Sunday evening, the LevelBreak Monday order with its expiry at Monday 00:00 UTC (spec v0.23 rows CD to CF) |

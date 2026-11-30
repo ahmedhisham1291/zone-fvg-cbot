@@ -39,7 +39,8 @@ public static class SymbolProfileValues
 
     /// <summary>
     /// The profile's value of a parameter (EXE-030): Fx 1.5, 12 and 5 pips and 3,000,000 units;
-    /// Gold 0.40, 8.00 and 3.00 USD of price and 1,000 units. NaN for profile None.
+    /// Gold 0.40, 5.00 and 3.00 USD of price and 1,000 units (the 5.00 USD of MinStopPips from
+    /// spec v0.21, row BS, PLT-023; 8.00 before). NaN for profile None.
     /// </summary>
     /// <param name="profile">The profile.</param>
     /// <param name="parameter">One of the four cTrader names of this class.</param>
@@ -56,7 +57,7 @@ public static class SymbolProfileValues
         return parameter switch
         {
             MaxSpreadPips => gold ? 0.4 : 1.5,
-            MinStopPips => gold ? 8.0 : 12.0,
+            MinStopPips => gold ? 5.0 : 12.0,
             ChochMinStopPips => gold ? 3.0 : 5.0,
             MaxVolumeUnits => gold ? 1000.0 : 3000000.0,
             _ => throw new ArgumentException("Unknown symbol-dependent parameter " + parameter + ".", nameof(parameter)),

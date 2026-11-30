@@ -78,12 +78,15 @@ public class SymbolProfileHandSetTests
 
     [Fact]
     [Trait("Req", "EXE-031")]
-    public void Resolve_GoldPip001_MinStop8_Refused_80Accepted()
+    public void Resolve_GoldPip001_MinStop8_Refused_50Accepted()
     {
         Refused(
             () => Gold(0.01, minStop: 8.0),
             "MinStopPips",
-            "MinStopPips 8 is 0.08 USD of price for XAUUSD at its pip size 0.01; accepted for gold: 0.8 to 80 USD; set 0 for the automatic value 800 (8 USD).");
+            "MinStopPips 8 is 0.08 USD of price for XAUUSD at its pip size 0.01; accepted for gold: 0.5 to 50 USD; set 0 for the automatic value 500 (5 USD).");
+
+        // Row BS (spec v0.21, PLT-023): the lower end of the range is 0.50 USD, 50 pips at this pip size; it was 0.80 USD, 80 pips, which stays inside the range.
+        Assert.Equal(50.0, Gold(0.01, minStop: 50.0).MinStopPips);
         Assert.Equal(80.0, Gold(0.01, minStop: 80.0).MinStopPips);
     }
 
@@ -106,8 +109,8 @@ public class SymbolProfileHandSetTests
     [Trait("Req", "EXE-031")]
     public void Resolve_GoldPip1_StopBoundaries()
     {
-        Refused(() => Gold(1.0, minStop: 0.79), "MinStopPips", "MinStopPips 0.79 is 0.79 USD of price for XAUUSD at its pip size 1; accepted for gold: 0.8 to 80 USD;");
-        Assert.Equal(0.8, Gold(1.0, minStop: 0.8).MinStopPips);
+        Refused(() => Gold(1.0, minStop: 0.49), "MinStopPips", "MinStopPips 0.49 is 0.49 USD of price for XAUUSD at its pip size 1; accepted for gold: 0.5 to 50 USD;");
+        Assert.Equal(0.5, Gold(1.0, minStop: 0.5).MinStopPips);
         Refused(() => Gold(1.0, chochMinStop: 0.29), "ChochMinStopPips", "ChochMinStopPips 0.29 is ");
         Assert.Equal(0.3, Gold(1.0, chochMinStop: 0.3).ChochMinStopPips);
         Assert.Equal(30.0, Gold(1.0, chochMinStop: 30.0).ChochMinStopPips);

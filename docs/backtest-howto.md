@@ -32,7 +32,11 @@ false) and the drawdown brake (`DrawdownBrakePercent` 3,
 since `RiskEpochDate`, a trade risks 0.375%; the ladder and Recovery ignore
 the brake. **From WP43 on (spec v0.18, row BC) the brake is off by default**
 (`DrawdownBrakePercent` 0, `start` line ending `brake=off`); 3 switches it on
-again. Gold then runs as a second instance in Overnight mode too: Part 5b. Only the XAUUSD instance runs these defaults; for a currency pair
+again. Gold then runs as a second instance in Overnight mode too: Part 5b.
+**From WP46 on (spec v0.21, rows BO to BW)** the default `RiskPercent` is 0.6
+(0.75 before), gold's automatic smallest stop is 5 USD (8 USD before, row
+BS), and gold runs as three instances, with a third one in LevelBreak mode:
+Part 5b. Only the XAUUSD instance runs these defaults; for a currency pair
 set the mode of Part 2. A backtest still needs no value typed by hand except
 `LadderEnabled` if you want the ladder. From WP42 on (spec v0.17, row AY)
 the default `RangeTrendFastEma` 20 takes the side of the day's order from
@@ -74,7 +78,9 @@ Check the `start` line of the Log: it ends with `mode=ZoneFvg model=Choch`
 and then names the profile, for example
 `profile=Gold pipSize=0.01 maxSpreadPips=40 minStopPips=800 chochMinStopPips=300 maxVolumeUnits=1000 auto=MaxSpreadPips,MinStopPips,ChochMinStopPips,MaxVolumeUnits`
 (with a pip of 1 the same line shows `pipSize=1 maxSpreadPips=0.4 minStopPips=8 chochMinStopPips=3`:
-both are 0.40 USD, 8 USD and 3 USD of price). If you type one of the four
+both are 0.40 USD, 8 USD and 3 USD of price; with a build from WP46 on the
+line shows `minStopPips=500` or `minStopPips=5`, which is 5 USD, spec v0.21
+row BS). If you type one of the four
 values yourself and it does not fit the symbol (for example the old gold
 value 0.4 while cTrader reports a pip of 0.01, which would be 0.004 USD),
 the bot does not start and its Log line names the parameter, the pip size
@@ -176,8 +182,9 @@ step 1).
    - **SizingPlan:** leave it at `Ladder` (the default) for these series.
      The Recovery plan is backtested as Part 7 describes.
    - **LadderEnabled:** from WP39 on the default is `false`: every trade
-     risks a fixed `RiskPercent` of the balance (0.75% from WP41 on, 0.5%
-     before, with the drawdown brake of 3% / 0.5 from WP41 on). Set `true`
+     risks a fixed `RiskPercent` of the balance (0.6% from WP46 on, 0.75%
+     from WP41 to WP45, 0.5% before, with the drawdown brake of 3% / 0.5
+     from WP41 on and off by default from WP43 on). Set `true`
      for the ladder (before WP39 the default was `true`). It is the one value
      you choose.
    - **RiskEpochDate:** leave it empty. In a backtest an empty
@@ -200,7 +207,8 @@ step 1).
      nothing is drawn.
    - **Gold (XAUUSD) only, from WP39 on:** nothing. Leave MaxSpreadPips,
      MinStopPips, ChochMinStopPips and MaxVolumeUnits at 0 (automatic):
-     the bot uses 0.40 USD of spread, 8 USD of stop, 3 USD of Choch stop and
+     the bot uses 0.40 USD of spread, 5 USD of stop (from WP46 on; 8 USD
+     from WP39 to WP45), 3 USD of Choch stop and
      1,000 ounces, converted with the pip size cTrader reports (spec 7.1).
      Your two gold backtests reported a pip of 1 USD in one run and of
      0.01 USD in the other; with a typed 1.5 the second run refused all 52
@@ -464,13 +472,22 @@ step 4.
       mode; the bot does not start and says so)
     - **SessionStartUtc:** `07:00` and **SessionEndUtc:** `17:00` (the
       window of the runs before WP39, which the figures of step 22 assume)
-    - leave `MinStopPips`, `MaxSpreadPips` and `MaxVolumeUnits` at 0
-      (automatic: 8 USD, 0.40 USD and 1,000 ounces at any pip size).
+    - leave `MaxSpreadPips` and `MaxVolumeUnits` at 0 (automatic: 0.40 USD
+      and 1,000 ounces at any pip size).
+    - **MinStopPips:** with a build from WP39 to WP45 leave it at 0
+      (automatic: 8 USD). **With a build from WP46 on the automatic value
+      is 5 USD** (spec v0.21, row BS), and the figures of step 22 were
+      made with 8 USD. So for this comparison type 8 USD in the platform's
+      pip: `8` with a pip of 1 USD, `800` with a pip of 0.01 USD (the
+      `start` line shows the pip size; both values are accepted). With
+      the automatic 5 USD the run also takes the trades whose stop is
+      between 5 and 8 USD: the research of 29 November 2026 counted 19 of
+      them in 2021 to 2024.
 
     **From WP41 on** `EntryMode` SessionRange and `EntryModel` Fvg are the
     defaults, so only the session times are typed. The risk defaults are
-    then 0.75% with the drawdown brake; the R figures of step 22 do not
-    depend on the risk.
+    then 0.75% with the drawdown brake (0.6% with the brake off from WP46
+    on); the R figures of step 22 do not depend on the risk.
 
     **Before WP39** the three values were: `EntryMode` `SessionRange`,
     `MinStopPips` `8` and `MaxSpreadPips` `0.4` (for a pip of 1 USD).
@@ -488,7 +505,8 @@ step 4.
     1000, as in the gold file (the cBot's default was the forex value);
     from WP39 on the automatic value is 1000. With a stop of at
     least 8 USD, a trade of at most 0.5% reaches 1,000 ounces only above
-    about 1,600,000 USD of equity, and a Recovery trade of 2,560 USD fits
+    about 1,600,000 USD of equity (with the 5 USD and the 0.6% of WP46:
+    above about 830,000 USD), and a Recovery trade of 2,560 USD fits
     at any stop of 2.56 USD or more.
 17. Backtest settings (cog icon, as in step 7):
     - **Data:** **m1 bars from server**, as in your earlier gold backtests.
@@ -569,38 +587,97 @@ step 4.
 23. Send the developer `xauusd-sessionrange-all-log.txt`,
     `xauusd-sessionrange-all.csv` and the settings of step 17.
 
-## Part 5b. Gold as two instances: SessionRange and Overnight (from WP43 on)
+## Part 5b. Gold as three instances: SessionRange, LevelBreak and Overnight (from WP46 on)
 
-From spec v0.18 (rows AZ to BE) gold runs as two instances on one account:
-SessionRange at 0.75% (`deploy/params/xauusd.cbotset.example`) and
-Overnight at 1.0% (`deploy/params/xauusd-overnight.cbotset.example`). The
-Overnight instance buys with a stop order just above the price at 18:15 New
-York on Monday to Thursday evenings (the close of the 18:15 bar plus the
+From spec v0.21 (rows BO to BW) gold runs as three instances on one account
+(two from WP43 to WP45: SessionRange at 0.75% and Overnight at 1.0%):
+
+| Instance | File | `EntryMode` | `RiskPercent` | `hash=` in the `start` line |
+|---|---|---|---|---|
+| SessionRange | `deploy/params/xauusd.cbotset.example` | `SessionRange` (the default) | 0.6 (the default) | `1707751a` |
+| LevelBreak | `deploy/params/xauusd-levelbreak.cbotset.example` | `LevelBreak` | 0.6 (the default) | `6c676875` |
+| Overnight | `deploy/params/xauusd-overnight.cbotset.example` | `Overnight` | 0.5 | `caac2d93` |
+
+The hashes are for all day and the automatic values, at a pip of 1 and of
+0.01. A log of a build before WP46 shows `2dea1bc3` (SessionRange) and
+`826c617f` (Overnight): the same settings with the smallest gold stop of
+8 USD.
+
+The Overnight instance buys with a stop order just above the price at 18:15
+New York on Monday to Thursday evenings (the close of the 18:15 bar plus the
 spread plus 0.03 x ATR(M15), for 60 minutes), with a stop one daily ATR below
-the entry and a safety target of 5R (not limited by `MaxStopAtr`), and closes
-the position at 02:45 New York. From WP43 on the drawdown brake is off by default
-(`DrawdownBrakePercent` 0; the `start` line ends with `brake=off`).
+the entry and a safety target of 5R, and closes the position at 02:45 New
+York. The LevelBreak instance (spec 3.11) decides once per trading day at
+18:15 New York: with the D1 EMA(20) above the D1 EMA(50) a buy stop at the
+highest high of the last 20 closed D1 bars, with it below a sell stop at
+their lowest low; the stop is 2 x ATR(H4) from the entry, the target twice
+that distance; the order ends at 12:00 New York and an open position is
+closed at 16:30 New York. Neither stop is limited by `MaxStopAtr`. The
+drawdown brake is off by default (`DrawdownBrakePercent` 0; the `start`
+line ends with `brake=off`).
 
-cTrader backtests one instance at a time. So run each instance as its own
-backtest, on the same XAUUSD M15 chart, with the same period and the same
-settings of step 17:
+**One instance per run, three logs.** cTrader backtests one instance at a
+time. So run each instance as its own backtest, on the same XAUUSD M15
+chart, with the same period and the same settings of step 17:
 
 24. **SessionRange:** the parameters of `xauusd.cbotset.example` (every
-    default; `EntryMode` SessionRange, `RiskPercent` 0.75). Save the log as
+    default; `EntryMode` SessionRange, `RiskPercent` 0.6). The `start` line
+    shows `mode=SessionRange` and the hash `1707751a`. Save the log as
     `xauusd-sessionrange-log.txt` and the trades as `xauusd-sessionrange.csv`.
-25. **Overnight:** the same, with `EntryMode` set to `Overnight` and
-    `RiskPercent` to `1.0` (the values of `xauusd-overnight.cbotset.example`;
-    the seven `Night...` parameters of the group "Overnight" stay at their
-    defaults: 18:15, 19:00, 02:45, 0.03, 1.0, 5.0, 60). `EntryModel` stays
-    `Fvg`: Choch is refused. The `start` line shows `mode=Overnight` and the
-    hash `826c617f` (all day, automatic values). Save the log as
+25. **LevelBreak:** the same, with `EntryMode` set to `LevelBreak` and
+    nothing else changed (the values of `xauusd-levelbreak.cbotset.example`;
+    the six `Level...` parameters of the group "LevelBreak" stay at their
+    defaults: 20, 20, 18:15, 12:00, 16:30, 2.0; `RiskPercent` 0.6).
+    `EntryModel` stays `Fvg`: Choch is refused. The `start` line shows
+    `mode=LevelBreak` and the hash `6c676875`. Every trading day with a
+    setup writes one `signal` line with `zone=LH-yyyyMMdd` (buy) or
+    `zone=LL-yyyyMMdd` (sell), `kind=levelbreak` and `level=` the traded
+    level; a day without a direction or without the bars has none. Most orders
+    end at 12:00 New York without a fill: in the research 1,638 orders gave
+    256 trades. The backtest has no news history, so the order of the Monday
+    trading day (placed on Sunday at 18:15 New York) also rests until 12:00
+    New York on Monday. On the Free Trial and on a funded account it ends at
+    Monday 00:00 UTC, 45 minutes after it is placed in US winter time and 1
+    hour 45 minutes in summer time (spec v0.23, rows CD and CE): no order may
+    rest beyond the end of the news calendar the bot trusts when it places
+    it, and the calendar trusted on a Sunday evening ends at Monday 00:00 UTC,
+    so Monday's news windows are not known then. The backtest's Monday
+    trades are therefore more than the live bot can take (in the research,
+    without a calendar, 215 LevelBreak trades instead of 256 in 6.5 years
+    with the short Monday life; spec v0.23). The warm-up is that of step 19 (201 D1, 248 H4 and 1968 M15
+    bars). Save the log as `xauusd-levelbreak-log.txt` and the trades as
+    `xauusd-levelbreak.csv`.
+26. **Overnight:** the same as step 24, with `EntryMode` set to `Overnight`
+    and `RiskPercent` to `0.5` (the values of
+    `xauusd-overnight.cbotset.example`; the seven `Night...` parameters of
+    the group "Overnight" stay at their defaults: 18:15, 19:00, 02:45,
+    0.03, 1.0, 5.0, 60). `EntryModel` stays `Fvg`. The `start` line shows
+    `mode=Overnight` and the hash `caac2d93`. Save the log as
     `xauusd-overnight-log.txt` and the trades as `xauusd-overnight.csv`.
-26. Send the developer both logs and both `.csv` files. The developer
-    combines them: the account limits (2% daily budget, 8% kill switch,
-    the monthly loss limit, the FTMO guard) are shared by the two instances
-    live, which two separate backtests cannot show; and in the live account
-    an entry of one instance is skipped while the other holds an order or a
-    position on XAUUSD.
+27. Send the developer the three logs and the three `.csv` files. The
+    developer combines them. Three separate backtests cannot show what the
+    live account does with the three together: each instance holds its own
+    one trade (an order or position of another instance does not block
+    it), while the account limits (the 2% daily budget, the 2% monthly
+    loss limit, the 8% kill switch, the FTMO guard, six entries per
+    account and day) are shared, so the daily budget can refuse an order
+    of one instance because of the others.
+
+**A backtest has no news history.** The news history embedded in the bot
+has no events, so the news filter is off in every backtest (the `start`
+line shows `news=disabled`, step 6). Live, the news filter ends an order
+before a news window and does not place it again that day. So a backtest
+shows the figures "without a calendar"; the research of 29 November 2026
+gives both for 6 May 2020 to 22 November 2026: LevelBreak 256 trades and
++47.5R without a calendar, 211 trades and +40.4R with the orders ended 30
+minutes before the usual red USD releases; SessionRange +60.9R and +47.0R.
+Expect the live result nearer the second figures, and different again:
+real news days and live spreads.
+
+**The Free Trial comes first.** These backtests are no gate by themselves.
+Before any funded or Challenge account the three instances run on the FTMO
+Free Trial for the weeks of spec row AX (row BW), with the record
+`docs/test-records/WP46-three-instances.md`.
 
 Look at the spread in the journal lines of the Overnight entries:
 `spreadPips=` is the spread in the platform's pip (with a pip of 1 USD the

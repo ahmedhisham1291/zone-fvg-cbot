@@ -80,7 +80,8 @@ public class Plt021CbotOvernightTests
             previous = at;
         }
 
-        int next = Once(source, "[Parameter(\"EntryModel\"");
+        // WP46 (PLT-023): the six Level parameters of the group "LevelBreak" now follow it; the next one is LevelLookbackDays.
+        int next = Once(source, "[Parameter(\"LevelLookbackDays\"");
         Assert.DoesNotContain("[Parameter(", source.Substring(previous + 1, next - previous - 1), StringComparison.Ordinal);
         Assert.Equal(7, source.Split("Group = \"Overnight\")]", StringSplitOptions.None).Length - 1);
     }
@@ -96,7 +97,7 @@ public class Plt021CbotOvernightTests
     [InlineData("public int NightOrderMinutes { get; set; }")]
     [InlineData("[Parameter(\"DrawdownBrakePercent\", DefaultValue = 0.0, Group = \"Risk\")]")]
     [InlineData("[Parameter(\"EntryMode\", DefaultValue = \"SessionRange\", Group = \"Entry mode\")]")]
-    [InlineData("[Parameter(\"RiskPercent\", DefaultValue = 0.75, Group = \"Risk\")]")]
+    [InlineData("[Parameter(\"RiskPercent\", DefaultValue = 0.6, Group = \"Risk\")]")]
     public void Bot_PropertiesAndDefaults_DeclaredOnce(string declaration)
     {
         Once(BotSource(), declaration);
@@ -114,9 +115,9 @@ public class Plt021CbotOvernightTests
         Assert.Contains("OvernightParameters overnight = OvernightText.Build(NightEntryNy, NightLatestNy, NightExitNy, NightEntryBufferAtr, NightStopAtr, NightTargetR, NightOrderMinutes);", build, StringComparison.Ordinal);
         Assert.Contains("Overnight = mode == CoreEntryMode.Overnight ? overnight : null,", build, StringComparison.Ordinal);
         Assert.Contains("CoreEntryMode.Overnight => null,", build, StringComparison.Ordinal);
-        Assert.Contains("\" must be one of: ZoneFvg, Breakout, SessionRange, Overnight.\"", build, StringComparison.Ordinal);
+        Assert.Contains("\" must be one of: ZoneFvg, Breakout, SessionRange, Overnight, LevelBreak.\"", build, StringComparison.Ordinal);
         Assert.True(build.IndexOf("OvernightText.Build(", StringComparison.Ordinal) < build.IndexOf("return new BotParameters", StringComparison.Ordinal));
-        Assert.Contains("parameters.Choch, parameters.Overnight);", source, StringComparison.Ordinal);
+        Assert.Contains("parameters.Choch, parameters.Overnight, parameters.LevelBreak);", source, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ the cBot texts through the core
@@ -209,7 +210,7 @@ public class Plt021CbotOvernightTests
         Assert.Null(parameters.Choch);
         Assert.Equal(1.0, parameters.Risk.RiskPercent);
         Assert.Equal(0.0, parameters.Risk.DrawdownBrakePercent);
-        Assert.Equal("826c617f", ParameterHash.Compute(parameters.Signal, parameters.Execution, null, null, null, parameters.SymbolProfile, parameters.Overnight));
+        Assert.Equal("caac2d93", ParameterHash.Compute(parameters.Signal, parameters.Execution, null, null, null, parameters.SymbolProfile, parameters.Overnight));
     }
 
     [Theory]
@@ -227,11 +228,11 @@ public class Plt021CbotOvernightTests
 
     [Fact]
     [Trait("Req", "PLT-021")]
-    public void Defaults_SessionRangeGold_KeepsItsHash2dea1bc3AndTheBrakeOff()
+    public void Defaults_SessionRangeGold_HasTheHash1707751aAndTheBrakeOff()
     {
         BotParameters parameters = Defaults(1.0, EntryMode.SessionRange, riskPercent: 0.75);
 
-        Assert.Equal("2dea1bc3", ParameterHash.Compute(parameters.Signal, parameters.Execution, null, parameters.SessionRange, null, parameters.SymbolProfile));
+        Assert.Equal("1707751a", ParameterHash.Compute(parameters.Signal, parameters.Execution, null, parameters.SessionRange, null, parameters.SymbolProfile));
         Assert.Equal(0.0, parameters.Risk.DrawdownBrakePercent);
     }
 
@@ -269,7 +270,9 @@ public class Plt021CbotOvernightTests
                 Assert.Equal(NightLines[i], lines[at + 1 + i]);
             }
 
-            Assert.Equal("EntryModel=Fvg", lines[at + 1 + NightLines.Length]);
+            // WP46 (PLT-023): the six Level lines now follow the Night lines; EntryModel comes after them.
+            Assert.Equal("LevelLookbackDays=20", lines[at + 1 + NightLines.Length]);
+            Assert.Equal("EntryModel=Fvg", lines[at + 7 + NightLines.Length]);
             Assert.Single(lines, l => l == "DrawdownBrakePercent=0.0");
             Assert.DoesNotContain(lines, l => l.StartsWith("DrawdownBrakePercent=", StringComparison.Ordinal) && l != "DrawdownBrakePercent=0.0");
             Assert.Equal(7, lines.Count(l => l.StartsWith("Night", StringComparison.Ordinal)));
@@ -285,11 +288,11 @@ public class Plt021CbotOvernightTests
 
         Assert.Equal(gold.Length, night.Length);
         var differences = Enumerable.Range(0, gold.Length).Where(i => gold[i] != night[i]).Select(i => night[i]).ToArray();
-        Assert.Equal(new[] { "EntryMode=Overnight", "RiskPercent=1.0", "HeartbeatUrl=CHANGE_ME_heartbeat_address_for_xauusd_overnight" }, differences);
+        Assert.Equal(new[] { "EntryMode=Overnight", "RiskPercent=0.5", "HeartbeatUrl=CHANGE_ME_heartbeat_address_for_xauusd_overnight" }, differences);
         Assert.Equal("EntryMode=SessionRange", gold[0]);
         Assert.Equal("EntryMode=Overnight", night[0]);
         Assert.Single(night, l => l == "EntryModel=Fvg");
-        Assert.Single(night, l => l == "RiskPercent=1.0");
-        Assert.Single(gold, l => l == "RiskPercent=0.75");
+        Assert.Single(night, l => l == "RiskPercent=0.5");
+        Assert.Single(gold, l => l == "RiskPercent=0.6");
     }
 }

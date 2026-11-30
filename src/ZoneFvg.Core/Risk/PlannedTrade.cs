@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ZoneFvg.Core.Domain;
 
 namespace ZoneFvg.Core.Risk;
@@ -32,4 +33,16 @@ public sealed record PlannedTrade(string Symbol, Side Side, double Entry, double
 
     /// <summary>Margin the trade would use, in the account currency, as estimated by the broker port (RSK-003).</summary>
     public double EstimatedMargin { get; init; } = EstimatedMargin;
+
+    /// <summary>
+    /// RSK-022 (spec 4.3, row BR): the labels of the family of the instance that plans the trade,
+    /// among the bot trades of the snapshot that is checked with it. "Entries per symbol per day"
+    /// (RSK-010) then counts, besides the new trade, only the positions entered today and the
+    /// pending orders created today whose full label is in this set (ordinal equality). Null (the
+    /// default) means no family: every bot trade of the symbol counts, as before. An empty set
+    /// means that the snapshot holds no trade of the family. "Entries per account per day" never
+    /// reads it. Data only: the caller builds the set from the positions, the pending orders and
+    /// the history of the same snapshot.
+    /// </summary>
+    public IReadOnlySet<string>? FamilyLabels { get; init; }
 }
