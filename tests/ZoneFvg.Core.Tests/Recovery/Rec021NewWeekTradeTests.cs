@@ -105,6 +105,31 @@ public class Rec021NewWeekTradeTests
         Assert.True(safety.HasSymbolExposure());
     }
 
+    [Fact]
+    [Trait("Req", "REC-021")]
+    public void NewWeekSymbolTrades_OnlyTheInstancesOwnBotTradesOnItsSymbol()
+    {
+        // Created on Sunday 23:15 UTC: a manual order and position, bot trades of another symbol and of another family
+        // (Overnight), and one order and one position of the instance. Only the last two are named.
+        (FakeBroker broker, SafetyActions safety) = Rig("2026-11-15 23:15:00");
+        foreach (string label in new[] { "manual", "ZFVG|v1|GBPUSD|LH-20261116", "ZFVG|v1|EURUSD|ON-20261116" })
+        {
+            string symbol = label.Contains("GBPUSD", StringComparison.Ordinal) ? "GBPUSD" : ExecutionData.Symbol;
+            broker.AddOrder(symbol, Side.Buy, 1000.0, 1.0864, 1.0823, 1.0943, null, label, "c");
+            broker.AddPosition(symbol, Side.Buy, 1000.0, 1.0864, 1.0823, 1.0943, label, "c");
+        }
+
+        long order = Order(broker);
+        long position = Position(broker);
+        DateTime now = At("2026-11-15 23:45:00");
+        broker.AdvanceTo(now);
+
+        Assert.Equal(new[] { "order " + Text(order), "position " + Text(position) }, safety.NewWeekSymbolTrades(now).ToArray());
+        Assert.False(safety.HasSymbolExposure(now));
+        Assert.Empty(safety.CloseSymbolTrades("weekend close", now));
+        Assert.Equal(0, broker.WriteRequestCount);
+    }
+
     [Theory]
     [Trait("Req", "REC-021")]
     [InlineData("2026-11-13 22:00:00")] // Friday after FridayCloseUtc (21:00)
