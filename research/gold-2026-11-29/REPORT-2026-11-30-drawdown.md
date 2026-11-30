@@ -147,4 +147,5 @@ Half of the starts of the chosen plan dipped no more than about 2%, and 95% no m
 
 ## Files
 
-The scripts of this pass are added to this folder in a following pull request.
+`README.md` in this folder lists the scripts of this pass (`dd_*.py`, `challenge_safe*.py`) and how to
+run them. `results/` holds the result tables (statistics only).

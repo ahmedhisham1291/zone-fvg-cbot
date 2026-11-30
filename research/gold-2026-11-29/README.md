@@ -33,6 +33,30 @@ python3 placebo.py           # first pass: random-time entries with the same tre
 
 Python 3 with numpy and pandas; nothing else.
 
+## Third pass: lowering the drawdown (30 November 2026)
+
+Report: `REPORT-2026-11-30-drawdown.md`. It led to spec v0.22 (rows BX to CC). Run after `build.py`:
+
+```bash
+python3 dd_features.py            # 21 values per trade, known when its order is placed -> feat_*.pkl
+python3 dd_analysis.py cut        # drawdown episodes, loss streaks, development terciles and the holdout
+python3 dd_filters.py B           # daily confirmation filters for a rule (B, L or N)
+python3 dd_manage.py L cut        # 18 ways of managing an open trade, replayed minute by minute
+python3 dd_time_stop.py           # the LevelBreak exit after 2 to 12 hours
+python3 dd_describe.py            # the trades the two changes remove or cut short
+python3 dd_plans.py               # the plans with the two changes -> portfolio_dd.csv
+python3 dd_overlays.py            # brake, loss streaks, monthly limit on the improved rules
+python3 dd_funded.py              # the funded-stage plans -> funded_plans.csv
+python3 dd_monthly_screen.py      # all screen variants with monthly results -> monthly.npy
+python3 dd_diversifiers.py        # diversifiers chosen on development, checked on the holdout
+python3 challenge_safe.py         # Challenge plans by deepest dip (rules as built) -> challenge_safe.csv
+python3 challenge_safe_finalists.py
+python3 dd_challenge.py           # the Challenge with the two changes -> challenge_improved.csv
+python3 dd_challenge_finalists.py
+```
+
+`dd_sim.py` is the portfolio simulation of `port.py` with a brake factor and the overlays.
+
 ## What the files are
 
 | File | Content |
