@@ -2656,7 +2656,7 @@ requirements:
     wp: WP46
     spec: "3.11, 6.1, 6.2"
     verify: scenario
-    status: planned
+    status: implemented
     text: >-
       No order beyond the calendar's coverage (decision of the orchestrating
       session of 2026-11-30 on the review of WP46, rows CD and CE; extends
