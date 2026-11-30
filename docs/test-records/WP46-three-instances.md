@@ -43,6 +43,7 @@ that instance differs from its file: stop the instance and compare.
 |---|---|---|
 | The LevelBreak signal: the evaluation bar, the direction, the levels, stop, target, expiry and ids | SIG-044 | `build-test` job, tests tagged SIG-044 |
 | The LevelBreak stop order, its checks, the timed exit, the three families, one slot for each instance, recovery, and the three instances over six trading days | EXE-034 | `build-test` job, tests tagged EXE-034 |
+| No order beyond the end of the trusted news calendar: the Monday LevelBreak order ends at Monday 00:00 UTC in winter and summer time, every mode's expiry bounded | EXE-036 | `build-test` job, tests tagged EXE-036 |
 | The entries per symbol and day counted by family, the account count unchanged | RSK-022 | `build-test` job, tests tagged RSK-022 |
 | The six cBot parameters, the risk default 0.6, gold's smallest stop of 5 USD, the nine parameter files and their hashes | PLT-023 | `build-test` job, tests tagged PLT-023 |
 
@@ -72,7 +73,8 @@ All lines are in the Log tab of each instance (on the VPS:
 - **An instance touched another's trade.** An instance writes one `action`
   line for every order it cancels and every position it closes, with
   `duty=` (`range-exit`, `level-exit`, `night-exit`, `friday-close`,
-  `weekend-close`, `daily-budget`, `monthly-limit`) and `id=` the order or
+  `weekend-close`, `daily-budget`, `monthly-limit`, `protection`, `halt`,
+  `emergency`, `range-void`) and `id=` the order or
   position number. Find that number in the cTrader app (History, or the
   open orders and positions) and read its label: it must carry the ids of
   the instance that wrote the line (SessionRange `RH-`/`RL-`, LevelBreak
@@ -136,6 +138,26 @@ Friday close, or cancelled (say by what).
 | 10 | | LevelBreak | | | | | | |
 | 10 | | Overnight | | | | | | |
 
+## Sunday evenings (the LevelBreak order of the Monday trading day)
+
+The calendar the bot trusts on a Sunday evening is that of the ending week,
+which ends at Monday 00:00 UTC, so the LevelBreak order of the Monday trading
+day ends at Monday 00:00 UTC: 45 minutes after it is placed in US winter time
+(23:15 UTC), 1 hour 45 minutes in summer time (22:15 UTC) (spec v0.23, rows
+CD and CE). For each Sunday evening of the Free Trial write down: whether the
+LevelBreak order was placed (the `signal` line with `zone=LH-` or `zone=LL-`
+and the Monday's date), its expiry in the cTrader app (expected: Monday
+00:00 UTC) or, if none was placed, the `skip=` reason of the `signal` line,
+and the `news` lines of the LevelBreak instance from 18:00 UTC to Monday
+01:00 UTC (a rejected download of the new week's file says "The document has
+no event in the current week"; after Monday 00:00 UTC the new week's file
+should be accepted).
+
+| Sunday (date) | Order placed (id) or `skip=` reason | Expiry in the cTrader app | Filled before Monday 00:00 UTC (yes / no) | `news` lines of that evening |
+|---|---|---|---|---|
+| | | | | |
+| | | | | |
+
 ## Things to watch for and write down
 
 | Observation | Seen (fill in: date and what) |
@@ -146,7 +168,7 @@ Friday close, or cancelled (say by what).
 | A `skip=DailyBudgetExceeded` line of any instance | |
 | A `skip=SymbolEntryLimitReached` or `skip=AccountEntryLimitReached` line | |
 | A LevelBreak order ended early by a news window (`duty=` none: the broker ends it at its expiry) and was not placed again that day | |
-| A restart or reconnect of the LevelBreak instance on a Sunday evening between 18:15 New York and 00:00 UTC: the weekend close of recovery cancels the order just placed for Monday (the `report` line names it under `catch-up=` with `weekend close`), and Monday has no LevelBreak order | |
+| A restart or reconnect of the LevelBreak instance on a Sunday evening between 18:15 New York and 00:00 UTC: the weekend close of recovery cancels the order just placed for Monday **and closes a LevelBreak position that has already filled** (spec v0.23, row CF (1); the `report` line names it under `catch-up=` with `weekend close`), and Monday has no LevelBreak order | |
 | A `report` line with `strangers=` not empty | |
 
 ## Result
