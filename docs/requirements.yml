@@ -2740,7 +2740,7 @@ requirements:
   - id: SIG-046
     wp: WP48
     spec: "3.11, 8.3, row CJ"
-    verify: test
+    verify: unit
     status: planned
     text: >-
       LevelBreak only from an up-to-date D1 series (spec v0.24 row CJ).
