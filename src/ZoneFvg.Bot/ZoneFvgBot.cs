@@ -87,7 +87,7 @@ namespace cAlgo.Robots
         [Parameter("RangeTrendFastEma", DefaultValue = 20, Group = "Entry mode")]
         public int RangeTrendFastEma { get; set; }
 
-        /// <summary>SessionRange: the last closed D1 close must also be above (long) or below (short) D1 EMA(RangeTrendFastEma); true needs RangeTrendFastEma above 0 (PLT-024, SIG-045, spec 3.8 and row BX of v0.22).</summary>
+        /// <summary>SessionRange: the last closed D1 close must also be above (long) or below (short) D1 EMA(RangeTrendFastEma), and true needs RangeTrendFastEma above 0 (PLT-024, SIG-045, spec 3.8 and row BX of v0.22).</summary>
         [Parameter("RangeTrendConfirm", DefaultValue = true, Group = "Entry mode")]
         public bool RangeTrendConfirm { get; set; }
 
