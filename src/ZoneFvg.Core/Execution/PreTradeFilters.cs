@@ -13,7 +13,7 @@ namespace ZoneFvg.Core.Execution;
 
 /// <summary>
 /// Decides whether a signal becomes an order (EXE-001 to EXE-008, EXE-011, EXE-014, EXE-015,
-/// EXE-019, EXE-034, NWS-008, NWS-009, NWS-014, RSK-001 to RSK-006, RSK-013, RSK-016, RSK-017, RSK-019, RSK-020, RSK-022). Reads the
+/// EXE-019, EXE-034, EXE-036, NWS-008, NWS-009, NWS-014, RSK-001 to RSK-006, RSK-013, RSK-016, RSK-017, RSK-019, RSK-020, RSK-022). Reads the
 /// broker port at every call and keeps nothing between calls; its fields are the validated
 /// parameters and the ports.
 /// </summary>
@@ -66,6 +66,14 @@ namespace ZoneFvg.Core.Execution;
 /// (<see cref="InstanceScope"/>), and the planned trade names the family's labels for the entry count
 /// per symbol and day (RSK-022). Created without one (the default), every bot trade of the symbol
 /// counts for both, as before. Every other account limit counts every bot trade in both cases.</para>
+/// <para>The expiry of every order (EXE-015, EXE-036, spec 6.1): the earliest of the normal expiry
+/// (EntryExpiryBars after the server time; for the kinds with their own expiry the signal's), the
+/// start of the next news window of the symbol and <see cref="NewsService.CoverageEndAt"/> at the
+/// server time, the end of the coverage of the news calendar that is trusted then, beyond which
+/// the windows are not known. With fewer than 15 minutes of life the signal is skipped as
+/// ExpiryTooShort; the record names the end of the calendar's coverage when that end alone is the
+/// earliest of the three, and otherwise reads as before. Without a trusted calendar the news check
+/// has already skipped the signal (NWS-008).</para>
 /// <para>Every skip is passed to <see cref="IExecutionEvents.Skipped"/> once, with one reason and
 /// its measured values (EXE-014); a sanity-cap skip (RSK-002) also raises one alert.</para>
 /// </remarks>
@@ -102,7 +110,7 @@ public sealed class PreTradeFilters
     /// <param name="signalParameters">Signal parameters; used for the parameter hash (EXE-008) and, with SizingPlan Recovery, for RewardRisk (RSK-016).</param>
     /// <param name="riskParameters">Risk parameters (RSK-001 to RSK-006, RSK-010).</param>
     /// <param name="broker">Broker port: the source of time, symbol data, positions, orders, history and margin.</param>
-    /// <param name="news">News service for NWS-008, NWS-009 and the next window start (EXE-015).</param>
+    /// <param name="news">News service for NWS-008, NWS-009, the next window start (EXE-015) and the end of the calendar's coverage (EXE-036).</param>
     /// <param name="events">Hook for skip records and alerts (EXE-014, RSK-002).</param>
     /// <param name="dailyBudgetRecordOnly">
     /// REC-014, backtests only: when true a trade above the daily risk budget (RSK-006) is not
@@ -643,11 +651,21 @@ public sealed class PreTradeFilters
         // EXE-024: a session range order ends at the signal's expiry; CheckInputs has made sure that it has one.
         DateTime normal = HasOwnExpiry(c) ? c.Signal.ExpiryUtc.GetValueOrDefault() : c.Now + TimeSpan.FromTicks(BarLength.Ticks * _parameters.EntryExpiryBars);
         DateTime? window = _news.CalendarAt(c.Now).NextWindowStart(c.Context.Symbol, c.Now);
-        c.Expiry = window.HasValue && window.Value < normal ? window.Value : normal;
+        DateTime known = window.HasValue && window.Value < normal ? window.Value : normal;
+
+        // EXE-036 (a), spec 6.1 (row CD): nor beyond the end of the coverage of the calendar that is trusted now, where the
+        // windows are not known. Without such a calendar CheckNews has skipped the signal at this same server time
+        // (NWS-008); a missing value is read here as the earliest instant there is, so the life check below refuses the
+        // order (EXE-036 (c), fail closed), the way a missing expiry of the signal is read above.
+        DateTime coverageEnd = _news.CoverageEndAt(c.Now).GetValueOrDefault();
+        bool coverageAlone = coverageEnd < known;
+        c.Expiry = coverageAlone ? coverageEnd : known;
         TimeSpan life = c.Expiry - c.Now;
         if (life < TimeSpan.FromMinutes(ExecutionParameters.MinOrderLifeMinutes))
         {
-            return c.Skip(SkipReason.ExpiryTooShort, life.TotalMinutes, ExecutionParameters.MinOrderLifeMinutes, "order life " + Text(life.TotalMinutes) + " minutes to the news window at " + Second(c.Expiry));
+            // EXE-036 (b): the record names the end of the coverage only when that end alone is the earliest of the three.
+            string end = coverageAlone ? "the end of the news calendar's coverage" : "the news window";
+            return c.Skip(SkipReason.ExpiryTooShort, life.TotalMinutes, ExecutionParameters.MinOrderLifeMinutes, "order life " + Text(life.TotalMinutes) + " minutes to " + end + " at " + Second(c.Expiry));
         }
 
         return null;
