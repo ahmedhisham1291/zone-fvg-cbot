@@ -140,23 +140,35 @@ Friday close, or cancelled (say by what).
 
 ## Sunday evenings (the LevelBreak order of the Monday trading day)
 
-The calendar the bot trusts on a Sunday evening is that of the ending week,
-which ends at Monday 00:00 UTC, so the LevelBreak order of the Monday trading
-day ends at Monday 00:00 UTC: 45 minutes after it is placed in US winter time
-(23:15 UTC), 1 hour 45 minutes in summer time (22:15 UTC) (spec v0.23, rows
-CD and CE). For each Sunday evening of the Free Trial write down: whether the
+From spec v0.24 (WP48, rows CG and CH) a Forex Factory file downloaded on a
+Sunday (UTC) that holds an event of the coming week is accepted and covers
+Monday, so the LevelBreak order of the Monday trading day keeps its own
+expiry, 12:00 New York on Monday (17:00 UTC in US winter time, 16:00 UTC in
+summer time), or ends at the start of Monday's first USD news window. Only
+when the new week's file has not been accepted by Sunday evening does it end
+at Monday 00:00 UTC, 45 minutes after it is placed in US winter time (23:15
+UTC), 1 hour 45 minutes in summer time (22:15 UTC) (spec v0.23, rows CD and
+CE). For each Sunday evening of the Free Trial write down: whether the
 LevelBreak order was placed (the `signal` line with `zone=LH-` or `zone=LL-`
-and the Monday's date), its expiry in the cTrader app (expected: Monday
-00:00 UTC) or, if none was placed, the `skip=` reason of the `signal` line,
-and the `news` lines of the LevelBreak instance from 18:00 UTC to Monday
-01:00 UTC (a rejected download of the new week's file says "The document has
-no event in the current week"; after Monday 00:00 UTC the new week's file
-should be accepted).
+and the Monday's date), its expiry in the cTrader app or, if none was
+placed, the `skip=` reason of the `signal` line, or a `level
+event=d1-behind` line (row CJ), and the `news` lines of the LevelBreak
+instance from 12:00 UTC to Monday 01:00 UTC (an accepted download of the new
+week's file says "next week included").
 
-| Sunday (date) | Order placed (id) or `skip=` reason | Expiry in the cTrader app | Filled before Monday 00:00 UTC (yes / no) | `news` lines of that evening |
+| Sunday (date) | Order placed (id) or `skip=` reason | Expiry in the cTrader app | Expected expiry (12:00 New York, Monday's first window start, or Monday 00:00 UTC without the new file) | `news` lines of that evening |
 |---|---|---|---|---|
 | | | | | |
 | | | | | |
+
+**A restart on a Sunday (row CI, optional).** If the LevelBreak instance is
+restarted on a Sunday evening after its Monday order was placed, write down
+the `report` line: it should name the order in `weekend-kept=[order ...]`,
+and the order should still be in the cTrader app afterwards.
+
+| Sunday (date) | Restart time (UTC) | `weekend-kept=` of the `report` line | Order still there (yes / no) |
+|---|---|---|---|
+| | | | |
 
 ## Things to watch for and write down
 

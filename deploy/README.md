@@ -544,16 +544,20 @@ v0.20 the risk was 0.75% (SessionRange) and 1.0% (Overnight).
   ends at 12:00 New York and an open position is closed at 16:30 New York.
   On most days the level is far from price and the order rests until its
   end without filling (in the research 1,638 orders gave 256 trades). While
-  it rests it counts with its full risk in the daily budget. **The order of
-  the Monday trading day ends at Monday 00:00 UTC** (spec v0.23, rows CD and
-  CE): 45 minutes after it is placed in US winter time, 1 hour 45 minutes in
-  summer time. No order may rest beyond the end of the news calendar the bot
-  trusts when it places the order, and the calendar trusted on a Sunday
-  evening is that of the ending week, which ends at Monday 00:00 UTC; beyond
-  it the bot does not know Monday's news windows. The order is not placed
-  again that day. The orders of Tuesday to Friday keep their full life. A
-  cTrader backtest has no news history and shows the Monday order with its
-  full life (so does `NewsEnabled=false`).
+  it rests it counts with its full risk in the daily budget. No order may
+  rest beyond the end of the news calendar the bot trusts when it places
+  the order (spec v0.23, row CD). From spec v0.24 (rows CG and CH) the
+  Forex Factory file of the new week is accepted on a Sunday and covers
+  Monday, so **the order of the Monday trading day keeps its own life** to
+  12:00 New York, or ends at Monday's first news window. Only when that file
+  has not been accepted by Sunday evening does the order end at Monday 00:00
+  UTC (45 minutes after it is placed in US winter time, 1 hour 45 minutes in
+  summer time), and it is not placed again that day. A cTrader backtest has
+  no news history and shows the Monday order with its full life (so does
+  `NewsEnabled=false`). The levels are used only from an up-to-date D1
+  series (row CJ): when a daily bar is missing the trading day has no order
+  and the journal has a `level event=d1-behind` line. A restart on a Sunday
+  (UTC) keeps the order and the position of the new week (row CI).
 - **Overnight** (spec 3.10): a buy stop at 18:15 New York on Monday to
   Thursday evenings just above the price (the close of the 18:15 bar, plus
   the spread, plus 0.03 x ATR(M15)) that lives 60 minutes, with a stop one
@@ -1129,9 +1133,10 @@ months, slowest 28 months, deepest dip −5.9% of the starting balance.
 **Less than a year is not certain with any setting.** Funded stage: +1.01%
 a month on average over 6.5 years, largest drawdown 4.55%, worst month
 −1.9%. **About 1% a month is an average of 6.5 years, not a promise for any
-month or year.** When the calendar of the new week is not there by Sunday
+month or year.** These figures assume the calendar of the new week is
+accepted on Sunday (spec v0.24, row CH). When it is not there by Sunday
 evening, the Monday LevelBreak order ends at Monday 00:00 UTC, and the
-figures are a little lower (spec 15.9).
+figures are a little lower (spec 15.9, row CE).
 
 ### Gold (XAUUSD)
 
