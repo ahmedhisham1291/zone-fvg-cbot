@@ -2674,9 +2674,12 @@ requirements:
       15 minutes from the placement to the expiry the signal is skipped as
       ExpiryTooShort; when the coverage end alone is the earliest of the
       three, the record names the end of the calendar's coverage, otherwise
-      the record is as before. (c) When no coverage end
-      can be read at the placement, no order is placed and the signal is
-      skipped as NewsCalendarUnavailable. (d) The news service gains only a
+      the record is as before. (c) Without a coverage end no order is
+      placed. That state is the Unavailable status of NWS-008, in which the
+      news check, which runs before the expiry check, has already skipped
+      the signal as NewsCalendarUnavailable; the expiry check adds no second
+      skip reason for it and fails closed if it is ever reached in that
+      state. (d) The news service gains only a
       read-only way to give that coverage end. What is downloaded, what a
       download must hold to be accepted, the news week, the cache, the trust
       rule, the status and the windows do not change. (e) A FakeBroker
