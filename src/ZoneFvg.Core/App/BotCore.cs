@@ -476,6 +476,13 @@ public sealed class BotCore
         IReadOnlyList<Zone> zonesBefore = _engine.Zones;
         IReadOnlyList<Signal> signals = _engine.OnBarClosed(timeFrame, bar, false);
         SessionRangeSetup? voided = _engine.LastRangeVoid;
+        LevelBreakD1Behind? behind = _engine.LastLevelBehind;
+        if (behind != null)
+        {
+            // SIG-046 (orchestrating session's answer of 2026-11-30 on WP48): the trading day gives no setup; one line.
+            Write("level", ("event", "d1-behind"), ("trading-day", behind.TradingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("d1-close", Minute(behind.D1CloseUtc)), ("m15-open", Minute(behind.M15OpenUtc)));
+        }
+
         _lastBars[rank] = bar;
         _hasFed = true;
         _lastFedCloseUtc = close;
@@ -1173,14 +1180,17 @@ public sealed class BotCore
     {
         // Set by recovery after a start or reconnect in the weekend window (owner decision of 2026-11-16);
         // the Friday close of a bot that keeps running is EXE-013.
+        // REC-021 (row CI): on a Sunday (UTC) it leaves alone what was created or opened since 00:00 UTC, and says so once.
         if (!_weekendClosePending)
         {
             return;
         }
 
-        if (!_safety.HasSymbolExposure())
+        DateTime now = Now();
+        if (!_safety.HasSymbolExposure(now))
         {
             _weekendClosePending = false;
+            JournalWeekendKept(now);
             return;
         }
 
@@ -1189,8 +1199,17 @@ public sealed class BotCore
             return;
         }
 
-        JournalActions("weekend-close", _safety.CloseSymbolTrades("weekend close"));
-        _weekendClosePending = _safety.HasSymbolExposure();
+        JournalActions("weekend-close", _safety.CloseSymbolTrades("weekend close", now));
+        JournalWeekendKept(now);
+        _weekendClosePending = _safety.HasSymbolExposure(now);
+    }
+
+    private void JournalWeekendKept(DateTime now)
+    {
+        foreach (string trade in _safety.NewWeekSymbolTrades(now))
+        {
+            Write("weekend-close", ("event", "kept"), ("trade", trade), ("reason", "new week"));
+        }
     }
 
     // EXE-016: against a closed market no close or cancel request is sent; the weekend close does it at the reopen.

@@ -662,15 +662,15 @@ chart, with the same period and the same settings of step 17:
     end at 12:00 New York without a fill: in the research 1,638 orders gave
     256 trades. The backtest has no news history, so the order of the Monday
     trading day (placed on Sunday at 18:15 New York) also rests until 12:00
-    New York on Monday. On the Free Trial and on a funded account it ends at
+    New York on Monday. On the Free Trial and on a funded account it lives
+    the same, or ends at Monday's first news window, when the Forex Factory
+    file of the new week was accepted on Sunday (spec v0.24, rows CG and CH);
+    only when that file was not there by Sunday evening does it end at
     Monday 00:00 UTC, 45 minutes after it is placed in US winter time and 1
-    hour 45 minutes in summer time (spec v0.23, rows CD and CE): no order may
-    rest beyond the end of the news calendar the bot trusts when it places
-    it, and the calendar trusted on a Sunday evening ends at Monday 00:00 UTC,
-    so Monday's news windows are not known then. The backtest's Monday
-    trades are therefore more than the live bot can take (in the research,
-    without a calendar, 215 LevelBreak trades instead of 256 in 6.5 years
-    with the short Monday life; spec v0.23). The warm-up is that of step 19 (201 D1, 248 H4 and 1968 M15
+    hour 45 minutes in summer time (spec v0.23, rows CD and CE). A trading
+    day whose D1 series is behind gives no order (row CJ, journal line
+    `level event=d1-behind`); with the broker's complete daily bars the
+    backtest has none. The warm-up is that of step 19 (201 D1, 248 H4 and 1968 M15
     bars). Save the log as `xauusd-levelbreak-log.txt` and the trades as
     `xauusd-levelbreak.csv`.
 26. **Overnight:** the same as step 24, with `EntryMode` set to `Overnight`

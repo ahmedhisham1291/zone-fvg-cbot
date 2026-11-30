@@ -237,25 +237,36 @@ that is normal (in the research about one order in six became a trade). An
 order that a news window or the Friday rule ends early is not placed again
 that day.
 
-**The Monday order ends at Monday 00:00 UTC (spec v0.23, rows CD and CE).**
+**The Monday order (spec v0.23 rows CD and CE, v0.24 rows CG and CH).**
 No order may rest beyond the end of the news calendar the bot trusts when it
 places the order: beyond that time the bot does not know the news windows.
-The calendar the bot trusts on a Sunday evening is that of the ending week,
-which ends at Monday 00:00 UTC (the news week runs from Monday 00:00 UTC to
-the next Monday 00:00 UTC, and the Forex Factory file of the new week is
-refused on a Sunday when it has no event before Monday 00:00 UTC: the `news`
-line then says "The document has no event in the current week"). So the
-LevelBreak order of the Monday trading day, placed on Sunday at 18:15 New
-York, ends at Monday 00:00 UTC: 45 minutes after it is placed in US winter
-time (placed at 23:15 UTC), 1 hour 45 minutes in summer time (placed at
-22:15 UTC). It is not placed again that day. That is expected, not a fault.
-If it fills before midnight, the position is managed as usual: its stop,
-its target and the timed exit at 16:30 New York on Monday. The orders of
-Tuesday to Friday, and every SessionRange and Overnight order, keep their
-full life, because their life ends inside the week the calendar covers. A
-cTrader backtest has no news history and shows the Monday order with its
-full life, until 12:00 New York on Monday; so does a run with
-`NewsEnabled=false`. The `MaxStopAtr` limit of the other modes does not apply to the
+From v0.24 a Forex Factory file downloaded on a Sunday (UTC) that holds an
+event of the coming week is accepted and covers from that Sunday 00:00 UTC
+to the Monday after next; the `news` line says "Download accepted: ... events,
+next week included". With it the LevelBreak order of the Monday trading day,
+placed on Sunday at 18:15 New York, keeps its own life to 12:00 New York on
+Monday, or ends at the start of Monday's first news window, like the order
+of every other day. **Only when the file of the new week has not been
+accepted by Sunday evening** (Forex Factory late or not reachable) does the
+calendar of the ending week stay in use, which ends at Monday 00:00 UTC; the
+Monday order then ends at Monday 00:00 UTC: 45 minutes after it is placed in
+US winter time (placed at 23:15 UTC), 1 hour 45 minutes in summer time
+(placed at 22:15 UTC), and it is not placed again that day. That is
+expected, not a fault. If it fills before midnight, the position is managed
+as usual: its stop, its target and the timed exit at 16:30 New York on
+Monday. A cTrader backtest has no news history and shows the Monday order
+with its full life, until 12:00 New York on Monday; so does a run with
+`NewsEnabled=false`.
+
+**A D1 series that is behind (spec v0.24, row CJ).** At the evaluation the
+LevelBreak instance uses the levels only when its daily bars are up to date:
+a 24-hour period after the close of the last daily bar in which the market
+traded and which is over must have its own daily bar. When it has none, the
+trading day gives no order and the journal has one line
+`level event=d1-behind trading-day=... d1-close=... m15-open=...`. That is
+the guard working; check the broker's daily bars. After a restart recovery
+also waits (state Recovering, alert "recovery waits for data") while the
+last daily bar closed more than one bar length of open-market time ago. The `MaxStopAtr` limit of the other modes does not apply to the
 Overnight and the LevelBreak stop; the smallest stop does (5 USD for gold
 from spec v0.21, row BS; 8 USD before).
 
@@ -286,12 +297,13 @@ Give each instance its own heartbeat address. Do not stop one of the three
 while it has an order or a position, and do not start it in another mode:
 no other instance closes its position at the timed exit or on Friday
 evening; it would keep only its stop loss and take profit at the broker.
-Avoid restarting the LevelBreak instance on Sunday evening between 18:15 New
-York and 00:00 UTC: a start or reconnect on a Sunday (UTC) runs the weekend
-close of recovery, which cancels the order just placed for Monday **and
-closes a LevelBreak position that has already filled** (spec v0.23, row CF
-(1); accepted, because it lowers exposure and adds none), and Monday then has
-no LevelBreak order. The drawdown brake is off by default
+A start or reconnect on a Sunday (UTC) runs the weekend close of recovery,
+which closes and cancels what is left from before the weekend. From spec
+v0.24 (row CI) it leaves alone a bot order created, and a bot position
+opened, at or after 00:00 UTC of that Sunday: the Monday LevelBreak order
+placed on Sunday evening, or its position, stays. The recovery report names
+what it kept (`weekend-kept=[order ...]`); a weekend close that waited for
+the market to reopen writes a `weekend-close event=kept` line for each. The drawdown brake is off by default
 from v0.18 (`DrawdownBrakePercent` 0, row BC; the `start` line ends with
 `brake=off`); `DrawdownBrakePercent=3` switches it on again.
 

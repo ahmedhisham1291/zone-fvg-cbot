@@ -27,7 +27,8 @@ namespace ZoneFvg.Core.Recovery;
 /// A gap that remains is the broker's data and is accepted and reported (REC-003, owner decision
 /// A of 2026-11-17). A last bar is stale after two bar lengths of open-market time since its
 /// close, except the D1 bar in Breakout mode, which is stale after one, because the last closed
-/// D1 bar is the reference (REC-018).</para>
+/// D1 bar is the reference (REC-018), and in LevelBreak mode, whose levels come from the D1 bars
+/// (SIG-046).</para>
 /// <para>The procedure runs in both entry modes: in ZoneFvg mode (no breakout parameters) the
 /// replay runs the zone and gap engine, in Breakout mode (REC-017) the breakout engine. A zone,
 /// or in Breakout mode a breakout id, is known when the rebuilt signal layer has it among its
@@ -291,6 +292,7 @@ public sealed class RecoveryService
             Risk = guard.Text,
             CatchUp = Describe(catchUp.Actions),
             WeekendClosePending = catchUp.WeekendClosePending,
+            WeekendKept = catchUp.WeekendKept,
             State = state,
             NewsEnabled = _newsEnabled,
             ParameterHash = _parameterHash,
@@ -536,18 +538,24 @@ public sealed class RecoveryService
             actions.AddRange(GuardActions(guard));
         }
 
+        // REC-021 (row CI): on a Sunday (UTC) the weekend close leaves alone what was created or opened since 00:00 UTC.
         bool pending = false;
-        if (_safety.InWeekendWindow(now) && _safety.HasSymbolExposure())
+        IReadOnlyList<string> kept = Array.Empty<string>();
+        if (_safety.InWeekendWindow(now))
         {
-            if (_safety.MarketOpen())
+            kept = _safety.NewWeekSymbolTrades(now);
+            if (_safety.HasSymbolExposure(now))
             {
-                actions.AddRange(_safety.CloseSymbolTrades("weekend close"));
-            }
+                if (_safety.MarketOpen())
+                {
+                    actions.AddRange(_safety.CloseSymbolTrades("weekend close", now));
+                }
 
-            pending = _safety.HasSymbolExposure();
+                pending = _safety.HasSymbolExposure(now);
+            }
         }
 
-        return new CatchUpStep(actions.AsReadOnly(), pending);
+        return new CatchUpStep(actions.AsReadOnly(), pending, kept);
     }
 
     private IReadOnlyList<TradeAction> GuardActions(GuardStatus guard)
@@ -573,9 +581,10 @@ public sealed class RecoveryService
 
     // REC-003 (owner decision A): every problem except a gap; REC-016: time outside the sessions is closed.
     // REC-018: in Breakout mode the D1 series is stale after one bar length, every other series after two.
+    // SIG-046 (b), spec 8.3 row CJ: in LevelBreak mode too, whose levels come from the D1 bars.
     private string? Problem(TimeFrame timeFrame, IReadOnlyList<Bar>? series, DateTime now, IReadOnlyList<TradingSession>? sessions)
     {
-        int staleBarLengths = _breakout != null && timeFrame == TimeFrame.D1 ? 1 : 2;
+        int staleBarLengths = (_breakout != null || _levelBreak != null) && timeFrame == TimeFrame.D1 ? 1 : 2;
         return BarSeriesCheck.ProblemOtherThanGap(timeFrame, series, _warmup[timeFrame], now, _executionParameters.FridayCloseUtc, _marketHolidays, sessions, staleBarLengths);
     }
 
@@ -674,5 +683,5 @@ public sealed class RecoveryService
 
     private sealed record JournalStep(int Known, string? Problem);
 
-    private sealed record CatchUpStep(IReadOnlyList<TradeAction> Actions, bool WeekendClosePending);
+    private sealed record CatchUpStep(IReadOnlyList<TradeAction> Actions, bool WeekendClosePending, IReadOnlyList<string> WeekendKept);
 }

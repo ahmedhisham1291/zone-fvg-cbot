@@ -574,13 +574,14 @@ public class Exe034LevelBreakScenarios
 
     [Fact]
     [Trait("Req", "EXE-034")]
-    public void Recovery_RestartOnSundayEveningAfterThePlacement_TheWeekendRuleCancelsTheMondayOrderAndTheDayHasNoSecondOne()
+    [Trait("Req", "REC-021")]
+    public void Recovery_RestartOnSundayEveningAfterThePlacement_TheWeekendRuleKeepsTheMondayOrderAndTheDayHasNoSecondOne()
     {
         // The order of the Monday trading day is placed on Sunday evening: 18:15 New York, 22:15 UTC in summer time.
-        // The weekend window of recovery (REC-009, owner decision of 2026-11-16) lasts until 24:00 UTC on Sunday, so a
-        // start inside it cancels the order, as it cancels every pending order of the instance on the symbol; the
-        // trading day has had its one evaluation (SIG-044), so nothing is placed again. This test records what the
-        // two existing rules do together; it is listed in the pull request of WP46 for the owner. No rule was changed.
+        // The weekend window of recovery (REC-009, owner decision of 2026-11-16) lasts until 24:00 UTC on Sunday; from
+        // spec v0.24 (row CI, REC-021) the weekend close leaves alone an order created at or after 00:00 UTC of that
+        // Sunday, so a start at 22:40 keeps the order. The trading day has had its one evaluation (SIG-044), so nothing
+        // is placed again. Until WP48 this test pinned the cancel of the order (architecture section 10, 2026-11-30, item 8).
         var monday = new DateTime(2026, 3, 16);
         BotHarness h = Data.Started(Data.Utc(2026, 3, 15, 12, 0), Data.Bars());
         h.FeedTo(Data.Utc(2026, 3, 15, 22, 15));
@@ -590,14 +591,17 @@ public class Exe034LevelBreakScenarios
 
         BotCore sunday = h.Start(Data.Utc(2026, 3, 15, 22, 40), Data.Parameters());
 
-        Assert.Empty(h.Broker.GetPendingOrders());
-        Assert.Equal(order.Id, Assert.Single(h.Broker.Requests, request => request.Call == BrokerCall.Cancel).TargetId);
-        Assert.Contains(sunday.LastReport!.CatchUp, text => text.EndsWith(" Cancelled (weekend close)", StringComparison.Ordinal));
+        Assert.Equal(order.Id, Assert.Single(h.Broker.GetPendingOrders()).Id);
+        Assert.Equal(0, h.Count(BrokerCall.Cancel));
+        Assert.Empty(sunday.LastReport!.CatchUp);
+        Assert.Equal(new[] { order.Id }, sunday.LastReport.OrdersKept);
+        Assert.Equal(new[] { "order " + order.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) }, sunday.LastReport.WeekendKept);
 
         h.FeedTo(Data.Utc(2026, 3, 16, 16, 0));
         Assert.Equal(1, h.Count(BrokerCall.Place));
         Assert.Empty(h.Broker.GetPendingOrders());
         Assert.Empty(h.Broker.GetPositions());
+        Assert.Equal(0, h.Count(BrokerCall.Cancel));
 
         // The same restart one bar after midnight UTC, on Monday, keeps the order.
         BotHarness other = Data.Started(Data.Utc(2026, 3, 15, 12, 0), Data.Bars());

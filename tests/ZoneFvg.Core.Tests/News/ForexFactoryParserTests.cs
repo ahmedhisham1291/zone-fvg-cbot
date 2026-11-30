@@ -281,7 +281,7 @@ public class ForexFactoryParserTests
     [Trait("Req", "NWS-003")]
     [Trait("Req", "NWS-005")]
     [InlineData(2026, 10, 26, 12, 0, false)]
-    [InlineData(2026, 11, 1, 23, 59, false)]
+    [InlineData(2026, 11, 1, 23, 59, true)]
     [InlineData(2026, 11, 2, 0, 0, true)]
     [InlineData(2026, 11, 9, 0, 0, true)]
     [InlineData(2026, 11, 15, 23, 59, true)]
@@ -291,6 +291,7 @@ public class ForexFactoryParserTests
     {
         // Sample events run from 2026-11-08 22:30 UTC to 2026-11-14 11:00 UTC. The Sunday 22:30
         // event lies in the week of Monday 11-02, so the document also counts for that week.
+        // Sunday 11-01 23:59: the document holds that event of the next news week (NWS-016).
         NewsParseResult result = new ForexFactoryParser().Parse(Sample, Utc(year, month, day, hour, minute));
 
         Assert.Equal(expected, result.IsValid);

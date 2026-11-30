@@ -33,10 +33,10 @@ namespace ZoneFvg.Core.Tests;
 /// evaluation, so it is trusted (NewsMaxCacheHours 48). The export of the new week has a red USD
 /// event on its Wednesday (2026-11-18 14:00 New York = 19:00 UTC; 2026-06-17 14:00 New York =
 /// 18:00 UTC) and, in the cases that say so, one on Tuesday at 13:30 UTC (08:30 New York in
-/// winter, 09:30 New York in summer), whose window starts at 13:00 UTC. Downloaded on Sunday it
-/// is rejected, because it has no event before Monday 00:00 UTC ("The document has no event in
-/// the current week"), and the data of the ending week is kept. Downloaded on Monday at 00:01 UTC
-/// it is accepted and covers up to the following Monday.</para>
+/// winter, 09:30 New York in summer), whose window starts at 13:00 UTC. From spec v0.24 (row CG,
+/// NWS-016) it is accepted when downloaded on Sunday, because it holds events of the next news
+/// week, and it covers from that Sunday 00:00 UTC up to the following Monday; downloaded on
+/// Monday at 00:01 UTC it is accepted and covers up to the following Monday.</para>
 /// <para>The orders (<see cref="LevelBreakWeekData"/>): the Monday buy stop 2670.30 (stop 2622.00,
 /// target 2766.00) or sell stop 2630.00 (stop 2678.30, target 2534.00), 12 ounces; the Tuesday
 /// buy stop 2670.35 (stop 2622.05, target 2766.05). The Monday order's expiry is the earliest of
@@ -190,26 +190,28 @@ public class Exe036LevelBreakWeekScenarios
         Season s = Of(season);
         (BotHarness h, FakeTransport http) = Live(s, EndingWeek(s));
 
-        // Sunday 20:00 UTC, eight hours after the start (NewsRefreshHours 4): the export of the new week is rejected, the
-        // data of the ending week is kept and still trusted.
+        // Sunday 20:00 UTC, eight hours after the start (NewsRefreshHours 4): the export of the new week holds events of
+        // the next news week, so it is accepted on the Sunday (NWS-016) and covers to the following Monday.
         http.Respond = _ => NewsTestData.Ok(NewWeek(s, tuesdayEvent));
         h.FeedTo(s.SundayRefresh);
         h.Timer(s.SundayRefresh);
         Assert.Equal(2, http.Calls);
-        Assert.Equal(1, h.Journal.Count("news", "outcome=DownloadRejected detail=Download\\srejected:\\sThe\\sdocument\\shas\\sno\\sevent\\sin\\sthe\\scurrent\\sweek"));
+        Assert.Equal(0, h.Journal.Count("news", "outcome=DownloadRejected"));
+        Assert.Equal(2, h.Journal.Count("news", "outcome=DownloadAccepted"));
 
+        // The Monday order keeps its own expiry, 12:00 New York on Monday: the new calendar has no Monday window.
         h.FeedTo(s.Placement);
         PendingOrderInfo monday = Assert.Single(h.Broker.GetPendingOrders());
         Assert.Equal(Label(s.Monday), monday.Label);
-        Assert.Equal(s.CoverageEnd, monday.ExpiryUtc);
+        Assert.Equal(s.MondayOwnExpiry, monday.ExpiryUtc);
         h.FeedTo(s.CoverageEnd);
-        Assert.Empty(h.Broker.GetPendingOrders());
+        Assert.Equal(monday.Id, Assert.Single(h.Broker.GetPendingOrders()).Id);
 
-        // Monday 00:01 UTC: no trusted data covers the time, so the feed is asked again (60-minute minimum) and the
-        // export of the new week is accepted.
+        // Monday 00:01 UTC: four hours and one minute after the last attempt (NewsRefreshHours 4), the feed is asked
+        // again and the export of the new week is accepted again.
         h.Timer(s.CoverageEnd.AddMinutes(1.0));
         Assert.Equal(3, http.Calls);
-        Assert.Equal(2, h.Journal.Count("news", "outcome=DownloadAccepted"));
+        Assert.Equal(3, h.Journal.Count("news", "outcome=DownloadAccepted"));
 
         // No order for the Monday trading day at any later bar (row BV): one evaluation per trading day.
         h.FeedTo(s.MondayOwnExpiry);

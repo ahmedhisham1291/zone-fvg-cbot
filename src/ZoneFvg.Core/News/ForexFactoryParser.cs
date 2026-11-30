@@ -16,7 +16,8 @@ namespace ZoneFvg.Core.News;
 /// <para>Validation (NWS-003, NWS-005): the document must be valid JSON, not an HTML page, an
 /// array with at least one event, every event must have the four fields as strings with a date
 /// that has an offset, and at least one event must fall in the current week (Monday 00:00 UTC to
-/// the next Monday). One malformed event rejects the whole document, so a damaged download can
+/// the next Monday) or, for a download made on a Sunday (UTC), in the current or the next week
+/// (NWS-016). One malformed event rejects the whole document, so a damaged download can
 /// never silently lose an event; such a rejection raises an alert (NWS-005).</para>
 /// <para>Impact values other than High, Medium, Low and Holiday (compared ignoring case) are kept
 /// as <see cref="NewsImpact.Unknown"/>, which is not high (NWS-003).</para>
@@ -34,7 +35,10 @@ public sealed class ForexFactoryParser : INewsFeedParser
 
     /// <summary>
     /// Parses one download (NWS-003). The coverage of an accepted document is the current week
-    /// of <paramref name="nowUtc"/> (NWS-005).
+    /// of <paramref name="nowUtc"/> (NWS-005). On a Sunday (UTC day of week of
+    /// <paramref name="nowUtc"/>) a document with an event in the next news week, from the coming
+    /// Monday 00:00 UTC to the Monday after, is accepted with or without an event in the ending
+    /// week and covers from 00:00 UTC of that Sunday to the end of the next news week (NWS-016).
     /// </summary>
     /// <param name="body">The downloaded document.</param>
     /// <param name="nowUtc">Server time of the download, kind UTC.</param>
@@ -98,14 +102,33 @@ public sealed class ForexFactoryParser : INewsFeedParser
 
         DateTime weekStart = NewsWeek.StartUtc(nowUtc);
         DateTime weekEnd = NewsWeek.EndUtc(nowUtc);
-        if (!events.Exists(e => e.TimeUtc >= weekStart && e.TimeUtc < weekEnd))
+        string summary = events.Count.ToString(CultureInfo.InvariantCulture) + " events";
+        bool sunday = nowUtc.DayOfWeek == DayOfWeek.Sunday;
+        DateTime nextWeekEnd = weekEnd.AddDays(7);
+        if (sunday && HasEventIn(events, weekEnd, nextWeekEnd))
         {
-            return NewsParseResult.Rejected("The document has no event in the current week from "
-                + weekStart.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC.");
+            // NWS-016 (spec 6.2, row CG): the file of the new week, downloaded on a Sunday, covers from 00:00 UTC of that
+            // Sunday to the end of the next news week.
+            return NewsParseResult.Accepted(events, nowUtc.Date, nextWeekEnd, summary + ", next week included");
         }
 
-        string summary = events.Count.ToString(CultureInfo.InvariantCulture) + " events";
+        if (!HasEventIn(events, weekStart, weekEnd))
+        {
+            string reason = "The document has no event in the current week from " + Minute(weekStart) + " UTC";
+            return NewsParseResult.Rejected(sunday ? reason + " nor in the next week from " + Minute(weekEnd) + " UTC." : reason + ".");
+        }
+
         return NewsParseResult.Accepted(events, weekStart, weekEnd, summary);
+    }
+
+    private static bool HasEventIn(List<NewsEvent> events, DateTime startUtc, DateTime endUtc)
+    {
+        return events.Exists(e => e.TimeUtc >= startUtc && e.TimeUtc < endUtc);
+    }
+
+    private static string Minute(DateTime utc)
+    {
+        return utc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
     }
 
     private static string? ReadEvent(JsonElement item, out NewsEvent? newsEvent)

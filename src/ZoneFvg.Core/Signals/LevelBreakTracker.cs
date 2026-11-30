@@ -58,13 +58,14 @@ public sealed class LevelBreakTracker
     public LevelBreakSetup? Setup { get; private set; }
 
     /// <summary>
-    /// A closed M15 bar (SIG-044). The bar belongs to the trading day of its open time; the first
-    /// bar of a new trading day forgets the old day. The first bar of the trading day whose close
-    /// time is at or after LevelStartNy is the evaluation bar, and the day gives no further setup
-    /// whatever it returns: a setup when its close time is before LevelLastEntryNy, the trading day
-    /// does not end on a Saturday or a Sunday, the direction is Long or Short, the traded level
-    /// (the level high for Long, the level low for Short) and the ATR(H4) are positive finite
-    /// numbers and so are the levels of the order; otherwise null. Every other bar returns null.
+    /// True when the last bar received was the evaluation bar of its trading day and gave no setup
+    /// because the D1 series was behind (SIG-046); false after every other bar.
+    /// </summary>
+    public bool LastBarBehind { get; private set; }
+
+    /// <summary>
+    /// A closed M15 bar with an up-to-date D1 series (SIG-044): the same as
+    /// <see cref="OnM15Closed(Bar, Bias, double?, double?, double?, bool)"/> with d1Behind false.
     /// </summary>
     /// <param name="bar">The closed M15 bar. It must open after the last bar received.</param>
     /// <param name="direction">The direction from the two D1 EMAs of the last closed D1 bar: Long, Short, or Neutral for none.</param>
@@ -76,6 +77,33 @@ public sealed class LevelBreakTracker
     /// <exception cref="InvalidOperationException">The bar does not open after the last bar received; nothing is changed.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A time of the bar's trading day is outside the range of <see cref="DateTime"/>; nothing is changed.</exception>
     public LevelBreakSetup? OnM15Closed(Bar bar, Bias direction, double? levelHigh, double? levelLow, double? atrH4)
+    {
+        return OnM15Closed(bar, direction, levelHigh, levelLow, atrH4, false);
+    }
+
+    /// <summary>
+    /// A closed M15 bar (SIG-044, SIG-046). The bar belongs to the trading day of its open time; the first
+    /// bar of a new trading day forgets the old day. The first bar of the trading day whose close
+    /// time is at or after LevelStartNy is the evaluation bar, and the day gives no further setup
+    /// whatever it returns: a setup when its close time is before LevelLastEntryNy, the trading day
+    /// does not end on a Saturday or a Sunday, the direction is Long or Short, the traded level
+    /// (the level high for Long, the level low for Short) and the ATR(H4) are positive finite
+    /// numbers and so are the levels of the order; otherwise null. Every other bar returns null.
+    /// SIG-046: an evaluation bar whose close time is before LevelLastEntryNy on a trading day that
+    /// does not end on a Saturday or a Sunday gives no setup when <paramref name="d1Behind"/> is
+    /// true, and <see cref="LastBarBehind"/> then says so.
+    /// </summary>
+    /// <param name="bar">The closed M15 bar. It must open after the last bar received.</param>
+    /// <param name="direction">The direction from the two D1 EMAs of the last closed D1 bar: Long, Short, or Neutral for none.</param>
+    /// <param name="levelHigh">The highest high of the last LevelLookbackDays closed D1 bars, or null when fewer exist.</param>
+    /// <param name="levelLow">The lowest low of the last LevelLookbackDays closed D1 bars, or null when fewer exist.</param>
+    /// <param name="atrH4">ATR(H4) of the last closed H4 bar, or null when there is none.</param>
+    /// <param name="d1Behind">True when the D1 series is behind at this bar (<see cref="LevelBreakD1Behind.Find"/>).</param>
+    /// <returns>The setup, or null.</returns>
+    /// <exception cref="ArgumentNullException">The bar is null.</exception>
+    /// <exception cref="InvalidOperationException">The bar does not open after the last bar received; nothing is changed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A time of the bar's trading day is outside the range of <see cref="DateTime"/>; nothing is changed.</exception>
+    public LevelBreakSetup? OnM15Closed(Bar bar, Bias direction, double? levelHigh, double? levelLow, double? atrH4, bool d1Behind)
     {
         ArgumentNullException.ThrowIfNull(bar);
         if (_lastOpenUtc.HasValue && bar.OpenTimeUtc <= _lastOpenUtc.Value)
@@ -96,6 +124,7 @@ public sealed class LevelBreakTracker
         }
 
         _lastOpenUtc = bar.OpenTimeUtc;
+        LastBarBehind = false;
         if (_evaluated || closeUtc < startUtc)
         {
             return null;
@@ -103,7 +132,19 @@ public sealed class LevelBreakTracker
 
         _evaluated = true;
         bool weekend = tradingDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
-        if (closeUtc >= lastEntryUtc || weekend || (direction != Bias.Long && direction != Bias.Short) || !IsPositiveFinite(atrH4))
+        if (closeUtc >= lastEntryUtc || weekend)
+        {
+            return null;
+        }
+
+        // SIG-046 (spec 3.11, row CJ): the levels of an older day are not traded.
+        if (d1Behind)
+        {
+            LastBarBehind = true;
+            return null;
+        }
+
+        if ((direction != Bias.Long && direction != Bias.Short) || !IsPositiveFinite(atrH4))
         {
             return null;
         }

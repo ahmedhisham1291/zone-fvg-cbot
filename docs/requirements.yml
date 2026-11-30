@@ -2697,7 +2697,7 @@ requirements:
     wp: WP48
     spec: "6.2, rows CG, CH"
     verify: scenario
-    status: planned
+    status: implemented
     text: >-
       The new week's calendar on a Sunday (spec v0.24 row CG). A Forex
       Factory download whose download time is on a Sunday (UTC) and that
@@ -2723,7 +2723,7 @@ requirements:
     wp: WP48
     spec: "8.3, row CI"
     verify: scenario
-    status: planned
+    status: implemented
     text: >-
       A start or reconnect on a Sunday (spec v0.24 row CI). On a Sunday
       (UTC) the weekend close of recovery (REC-009) and the weekend duty that
@@ -2741,7 +2741,7 @@ requirements:
     wp: WP48
     spec: "3.11, 8.3, row CJ"
     verify: unit
-    status: planned
+    status: implemented
     text: >-
       LevelBreak only from an up-to-date D1 series (spec v0.24 row CJ).
       (a) With c the close time of the last closed D1 bar (open time plus 24

@@ -246,11 +246,13 @@ public class Exe036CoverageExpiryScenarios
 
     [Fact]
     [Trait("Req", "EXE-036")]
-    public void Evaluate_AMondayEventInAFileAcceptedOnSunday_TheOrderStillEndsAtTheCoverageEnd()
+    [Trait("Req", "NWS-016")]
+    public void Evaluate_AMondayEventInAFileAcceptedOnSunday_TheOrderEndsAtMondaysWindow()
     {
         // The Forex Factory file of the new week, downloaded on Sunday at 22:00 UTC. It is accepted because it holds an
-        // event before Monday 00:00 UTC (Sunday 16:45 New York is 21:45 UTC), and it covers the ending week only. Its
-        // USD event on Monday at 08:30 New York (13:30 UTC) is in the calendar: the window starts at 13:00 UTC.
+        // event of the next news week (NWS-016; it also holds one before Monday 00:00 UTC, Sunday 16:45 New York is 21:45
+        // UTC), and it covers from Sunday 00:00 UTC to Monday 2026-11-23 00:00 UTC. Its USD event on Monday at 08:30 New
+        // York (13:30 UTC) is in the calendar: the window starts at 13:00 UTC, before the signal's own expiry 17:00 UTC.
         string document = ForexFactoryDocument.Of(
             ForexFactoryDocument.Low("Visitor Arrivals m/m", "NZD", "2026-11-15T16:45:00-05:00"),
             ForexFactoryDocument.High("Empire State Manufacturing Index", "USD", "2026-11-16T08:30:00-05:00"));
@@ -258,16 +260,16 @@ public class Exe036CoverageExpiryScenarios
         Assert.Contains(news.Refresh(Sunday(22, 0)).Reports, report => report.Outcome == NewsFeedOutcome.DownloadAccepted);
         DateTime now = Sunday(23, 15);
         Assert.Equal(Monday(13, 0), news.CalendarAt(now).NextWindowStart(ExecutionData.Symbol, now));
-        Assert.Equal(CoverageEnd, news.CoverageEndAt(now));
+        Assert.Equal(new DateTime(2026, 11, 23, 0, 0, 0, DateTimeKind.Utc), news.CoverageEndAt(now));
         Rig rig = RigFor("LevelBreak", news, now);
 
         PlannedOrder order = rig.OrderOf(SignalOf("LevelBreak", now, Monday(17, 0)));
 
-        Assert.Equal(CoverageEnd, order.ExpiryUtc);
+        Assert.Equal(Monday(13, 0), order.ExpiryUtc);
 
-        // At Monday 00:00 that file covers nothing any more, although it holds Monday's event.
+        // At Monday 00:00 that file still covers the time, and Monday's window still bounds the order.
         var monday = RigFor("LevelBreak", news, CoverageEnd);
-        Assert.Equal(SkipReason.NewsCalendarUnavailable, monday.SkipOf(SignalOf("LevelBreak", CoverageEnd, Monday(17, 0))).Reason);
+        Assert.Equal(Monday(13, 0), monday.OrderOf(SignalOf("LevelBreak", CoverageEnd, Monday(17, 0))).ExpiryUtc);
     }
 
     // ------------------------------------------------------------------ the life of the order and the record
