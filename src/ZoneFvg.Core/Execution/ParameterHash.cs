@@ -36,7 +36,8 @@ public static class ParameterHash
     /// formats (SIG-034); without them nothing is appended, so the hashes of the other modes do not
     /// change. After RangeStopAtr comes RangeTrendFastEma (SIG-042) when it is not 0, so that
     /// session range parameters with the direction of spec 3.1 keep the hash they had before
-    /// 27 November 2026 (3f0f30a3 for the defaults).
+    /// 27 November 2026 (3f0f30a3 for the defaults). After it comes <c>RangeTrendConfirm=true</c>
+    /// (SIG-045) when it is true, so that a configuration with false keeps its hash.
     /// With Choch parameters (the Choch entry model of ZoneFvg mode, REC-020) the text ends, after
     /// every field above, with EntryModel=Choch, RequireSweep, ChochWindowBars, ChochUseBias,
     /// ChochStopAtDistal, ChochTargetBufferAtr, ChochMinStopPips and MinRewardRisk in the same
@@ -50,7 +51,8 @@ public static class ParameterHash
     /// field above, with LevelLookbackDays, LevelTrendFastEma, LevelStartNy, LevelLastEntryNy,
     /// LevelExitNy and LevelStopAtr in the same formats and with no field for the mode, as in
     /// Overnight mode; without them nothing is appended, so no other mode's hash changes. The
-    /// default is <c>ddf2d4bb</c>.
+    /// default is <c>ddf2d4bb</c>. After LevelStopAtr comes LevelStaleHours (EXE-035) when it is
+    /// above 0, so that a configuration with 0 keeps its hash.
     /// SessionEndUtc 24:00 (EXE-029) is written <c>1.00:00:00</c>.
     /// With a symbol profile (EXE-032, spec 7.1) an automatic MaxSpreadPips, MinStopPips or
     /// ChochMinStopPips is written in its usual place as <c>auto:</c>, the profile's value and its
@@ -134,6 +136,12 @@ public static class ParameterHash
             {
                 Add(text, "RangeTrendFastEma", sessionRange.RangeTrendFastEma);
             }
+
+            // SIG-045, row BX: only when it is on, so that every configuration with false keeps its hash.
+            if (sessionRange.RangeTrendConfirm)
+            {
+                Add(text, "RangeTrendConfirm", "true");
+            }
         }
 
         if (choch != null)
@@ -170,12 +178,18 @@ public static class ParameterHash
             Add(text, "LevelLastEntryNy", levelBreak.LevelLastEntryNy);
             Add(text, "LevelExitNy", levelBreak.LevelExitNy);
             Add(text, "LevelStopAtr", levelBreak.LevelStopAtr);
+
+            // EXE-035, row BY: only when it is on, so that every configuration with 0 keeps its hash.
+            if (levelBreak.LevelStaleHours > 0.0)
+            {
+                Add(text, "LevelStaleHours", levelBreak.LevelStaleHours);
+            }
         }
 
         return text.ToString();
     }
 
-    /// <summary>The 8-character hash of the parameters (EXE-008, EXE-018, SIG-034, SIG-042, SIG-043, SIG-044, REC-020).</summary>
+    /// <summary>The 8-character hash of the parameters (EXE-008, EXE-018, SIG-034, SIG-042, SIG-043, SIG-044, SIG-045, EXE-035, REC-020).</summary>
     /// <param name="signal">Signal parameters.</param>
     /// <param name="execution">Execution parameters.</param>
     /// <param name="breakout">Breakout parameters in Breakout mode, or null in the other modes.</param>

@@ -90,6 +90,24 @@ public static class SessionRangeText
     }
 
     /// <summary>
+    /// The cBot parameter RangeTrendConfirm (PLT-024, SIG-045, spec 3.8 and row BX of v0.22) added to
+    /// parameters made by <see cref="Build(string, string, string, string, double, double, int)"/>.
+    /// A true or false value is always in range by itself; that true needs RangeTrendFastEma above 0
+    /// is checked in SessionRange mode by <see cref="BotParameters.Validate"/>, so the cBot's other
+    /// modes are not refused for a SessionRange value they do not use. The name is the same in the
+    /// core and in the cBot.
+    /// </summary>
+    /// <param name="parameters">The checked parameters.</param>
+    /// <param name="rangeTrendConfirm">The value of RangeTrendConfirm.</param>
+    /// <returns>A copy with RangeTrendConfirm set.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="parameters"/> is null.</exception>
+    public static SessionRangeParameters WithConfirm(SessionRangeParameters parameters, bool rangeTrendConfirm)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return parameters with { RangeTrendConfirm = rangeTrendConfirm };
+    }
+
+    /// <summary>
     /// The name cTrader shows for a property of <see cref="SessionRangeParameters"/> (PLT-015):
     /// LastEntryNy is RangeLastEntryNy, ExitNy is RangeExitNy, MinWidthAtr is RangeMinWidthAtr,
     /// StopAtrMult is RangeStopAtr; every other name is returned unchanged.

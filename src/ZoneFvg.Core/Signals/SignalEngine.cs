@@ -84,6 +84,7 @@ public sealed class SignalEngine
 
     // SIG-042: period of the fast D1 EMA of the SessionRange direction; 0 when it is off or in the other modes.
     private readonly int _rangeTrendFastEma;
+    private readonly bool _rangeTrendConfirm;
 
     // SIG-044: period of the fast D1 EMA of the LevelBreak direction, and the number of closed D1 bars of the levels; 0 in the other modes.
     private readonly int _levelTrendFastEma;
@@ -186,6 +187,7 @@ public sealed class SignalEngine
         _level = levelBreak is null ? null : new LevelBreakTracker(levelBreak, parameters.RewardRisk, fridayNoEntryUtc);
         _trendSlowEmaPeriod = breakout?.TrendSlowEmaPeriod ?? 0;
         _rangeTrendFastEma = sessionRange?.RangeTrendFastEma ?? 0;
+        _rangeTrendConfirm = sessionRange?.RangeTrendConfirm ?? false;
         _levelTrendFastEma = levelBreak?.LevelTrendFastEma ?? 0;
         _levelLookbackDays = levelBreak?.LevelLookbackDays ?? 0;
         Bias = Bias.Neutral;
@@ -235,7 +237,9 @@ public sealed class SignalEngine
     /// <see cref="PriceMath.DefaultTolerance"/>, Short when below by more than it, Neutral (no setup)
     /// otherwise and while either EMA has too few D1 bars. Both EMAs are computed as the bias EMA
     /// (<see cref="Ema.Value"/> over the same D1 bars). Always Neutral in the other modes and with
-    /// RangeTrendFastEma 0, when the tracker is given <see cref="Bias"/> as before.
+    /// RangeTrendFastEma 0, when the tracker is given <see cref="Bias"/> as before. With
+    /// RangeTrendConfirm (SIG-045) it is the direction after the daily confirmation of
+    /// <see cref="Confirmed"/>, so the journal shows the direction that was used.
     /// </summary>
     internal Bias RangeDirection { get; private set; }
 
@@ -356,12 +360,12 @@ public sealed class SignalEngine
                 Bias = BiasCalculator.Compute(_bars.Bars(TimeFrame.D1), _parameters.BiasEmaPeriod);
                 if (_range is not null && _rangeTrendFastEma > 0)
                 {
-                    RangeDirection = EmaDirection(_rangeTrendFastEma);
+                    RangeDirection = EmaDirection(_rangeTrendFastEma, _rangeTrendConfirm);
                 }
 
                 if (_level is not null)
                 {
-                    LevelDirection = EmaDirection(_levelTrendFastEma);
+                    LevelDirection = EmaDirection(_levelTrendFastEma, false);
                 }
 
                 if (_tracker is not null)
@@ -520,10 +524,38 @@ public sealed class SignalEngine
 
     // SIG-042, SIG-044: the direction from D1 EMA(fastPeriod) against D1 EMA(BiasEmaPeriod) of the last closed D1 bar, both
     // computed as the bias EMA of SIG-005 over the stored D1 bars. Called after a D1 bar was stored, so there is a last bar.
-    private Bias EmaDirection(int fastPeriod)
+    // SIG-045: with confirm the close of that bar must also be on the side of the same fast EMA value; no second EMA is computed.
+    private Bias EmaDirection(int fastPeriod, bool confirm)
     {
         IReadOnlyList<Bar> d1 = _bars.Bars(TimeFrame.D1);
-        return Direction(Ema.Value(d1, d1.Count - 1, fastPeriod), Ema.Value(d1, d1.Count - 1, _parameters.BiasEmaPeriod));
+        double? fast = Ema.Value(d1, d1.Count - 1, fastPeriod);
+        Bias direction = Direction(fast, Ema.Value(d1, d1.Count - 1, _parameters.BiasEmaPeriod));
+        return confirm ? Confirmed(direction, d1[d1.Count - 1].Close, fast) : direction;
+    }
+
+    /// <summary>
+    /// The daily confirmation of SIG-045 (spec 3.8, row BX): Long stays Long only when the close of
+    /// the last closed D1 bar is above D1 EMA(RangeTrendFastEma) by more than
+    /// <see cref="PriceMath.DefaultTolerance"/>, Short stays Short only when the close is below it by
+    /// more than it; every other case, a missing EMA included, is Neutral (no setup, fail closed).
+    /// </summary>
+    /// <param name="direction">The direction of SIG-042 from the two EMAs.</param>
+    /// <param name="close">The close of the last closed D1 bar.</param>
+    /// <param name="fast">D1 EMA(RangeTrendFastEma) of that bar, or null while its window is not full.</param>
+    /// <returns>The confirmed direction; Neutral gives no setup.</returns>
+    internal static Bias Confirmed(Bias direction, double close, double? fast)
+    {
+        if (fast is null || !double.IsFinite(close))
+        {
+            return Bias.Neutral;
+        }
+
+        if (direction == Bias.Long && PriceMath.GreaterThan(close, fast.Value, PriceMath.DefaultTolerance))
+        {
+            return Bias.Long;
+        }
+
+        return direction == Bias.Short && PriceMath.LessThan(close, fast.Value, PriceMath.DefaultTolerance) ? Bias.Short : Bias.Neutral;
     }
 
     /// <summary>
