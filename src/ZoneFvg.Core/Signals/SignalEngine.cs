@@ -295,6 +295,14 @@ public sealed class SignalEngine
     public SessionRangeSetup? LastRangeVoid { get; private set; }
 
     /// <summary>
+    /// LevelBreak mode (SIG-046, spec 3.11 row CJ): the finding when the last accepted bar was the
+    /// evaluation bar of its trading day and gave no setup because the D1 series was behind; null
+    /// after every other bar and always null in the other modes. It is reported also during a
+    /// replay, so the rule is the same there; the live caller journals it. Reading it changes nothing.
+    /// </summary>
+    public LevelBreakD1Behind? LastLevelBehind { get; private set; }
+
+    /// <summary>
     /// The non-terminal zones (Active or Touched), ordered by id with ordinal comparison (SIG-014);
     /// empty while the engine is not ready (SIG-020).
     /// </summary>
@@ -348,6 +356,7 @@ public sealed class SignalEngine
         _created = 0;
         _ended.Clear();
         LastRangeVoid = null;
+        LastLevelBehind = null;
         _bars.Add(timeFrame, bar);
         _hasAccepted = true;
         _lastCloseUtc = closeUtc;
@@ -485,7 +494,7 @@ public sealed class SignalEngine
 
     // SIG-044: the direction of the last closed D1 bar, the highest high and the lowest low of the last LevelLookbackDays
     // closed D1 bars (none while fewer are stored; a forming D1 bar is never stored) and ATR(H4) of the last closed H4
-    // bar. The intake order (SIG-004) has made sure that this bar opens after the last M15 bar, so the tracker does not throw.
+    // bar; SIG-046: whether the D1 series is behind. The intake order (SIG-004) has made sure that this bar opens after the last M15 bar, so the tracker does not throw.
     private IReadOnlyList<Signal> OnLevelM15Closed(LevelBreakTracker tracker, Bar bar, bool replay)
     {
         IReadOnlyList<Bar> d1 = _bars.Bars(TimeFrame.D1);
@@ -507,7 +516,10 @@ public sealed class SignalEngine
             levelLow = low;
         }
 
-        LevelBreakSetup? setup = tracker.OnM15Closed(bar, LevelDirection, levelHigh, levelLow, atrH4);
+        // SIG-046: the freshness of the D1 series against the stored M15 bars; the tracker uses it at the evaluation bar only.
+        LevelBreakD1Behind? behind = LevelBreakD1Behind.Find(d1, _bars.Bars(TimeFrame.M15), bar);
+        LevelBreakSetup? setup = tracker.OnM15Closed(bar, LevelDirection, levelHigh, levelLow, atrH4, behind is not null);
+        LastLevelBehind = tracker.LastBarBehind ? behind : null;
         if (setup is null || !IsReady)
         {
             return NoSignals;

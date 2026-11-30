@@ -476,6 +476,13 @@ public sealed class BotCore
         IReadOnlyList<Zone> zonesBefore = _engine.Zones;
         IReadOnlyList<Signal> signals = _engine.OnBarClosed(timeFrame, bar, false);
         SessionRangeSetup? voided = _engine.LastRangeVoid;
+        LevelBreakD1Behind? behind = _engine.LastLevelBehind;
+        if (behind != null)
+        {
+            // SIG-046 (orchestrating session's answer of 2026-11-30 on WP48): the trading day gives no setup; one line.
+            Write("level", ("event", "d1-behind"), ("trading-day", behind.TradingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("d1-close", Minute(behind.D1CloseUtc)), ("m15-open", Minute(behind.M15OpenUtc)));
+        }
+
         _lastBars[rank] = bar;
         _hasFed = true;
         _lastFedCloseUtc = close;
