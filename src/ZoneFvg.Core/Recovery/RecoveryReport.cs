@@ -163,6 +163,12 @@ public sealed class RecoveryReport
     /// <summary>True when the weekend close waits for the market to reopen (REC-009).</summary>
     public bool WeekendClosePending { get; init; }
 
+    /// <summary>
+    /// The bot trades that the weekend close left alone on a Sunday because they belong to the new
+    /// week, each as "order id" or "position id" (REC-021); empty on every other day.
+    /// </summary>
+    public IReadOnlyList<string> WeekendKept { get; init; } = Array.Empty<string>();
+
     /// <summary>The state entered after recovery (REC-010).</summary>
     public BotState State { get; init; }
 
@@ -191,6 +197,7 @@ public sealed class RecoveryReport
         + " risk={" + Risk + "}"
         + " catch-up=" + List(CatchUp)
         + " weekend-close-pending=" + (WeekendClosePending ? "yes" : "no")
+        + WeekendKeptText()
         + " state=" + State
         + " news=" + (NewsEnabled ? "enabled" : "disabled")
         + " hash=" + ParameterHash
@@ -205,6 +212,13 @@ public sealed class RecoveryReport
         }
 
         return " gaps=" + string.Join(",", AcceptedGaps.Select(gaps => gaps.TimeFrame + ":" + gaps.Count.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    // REC-021: " weekend-kept=[order 7,position 9]" when the weekend close left trades of the new week alone; nothing
+    // otherwise, so every other report keeps its form.
+    private string WeekendKeptText()
+    {
+        return WeekendKept.Count == 0 ? string.Empty : " weekend-kept=" + List(WeekendKept);
     }
 
     private static string List(IReadOnlyList<string> items)

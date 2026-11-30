@@ -92,12 +92,59 @@ public sealed class SafetyActions
             || nowUtc.DayOfWeek == DayOfWeek.Sunday;
     }
 
+    /// <summary>
+    /// True when a trade with this creation or open time belongs to the new week at the instant
+    /// (REC-021, spec 8.3 step 9, row CI): the instant is on a Sunday (UTC) and the time is of kind
+    /// UTC and at or after 00:00 UTC of that Sunday. A time of another kind, the default value
+    /// included, counts as left over from before the weekend.
+    /// </summary>
+    /// <param name="tradeTimeUtc">The creation time of a pending order or the open time of a position, as the broker port reports it.</param>
+    /// <param name="nowUtc">Server time.</param>
+    /// <returns>True when the weekend close leaves the trade alone.</returns>
+    public static bool IsNewWeekTrade(DateTime tradeTimeUtc, DateTime nowUtc)
+    {
+        return nowUtc.DayOfWeek == DayOfWeek.Sunday && tradeTimeUtc.Kind == DateTimeKind.Utc && tradeTimeUtc >= nowUtc.Date;
+    }
+
     /// <summary>True when the broker holds a bot position or bot pending order on the symbol that the instance owns (REC-009, EXE-034 (c)).</summary>
     /// <returns>True when there is something to close or cancel.</returns>
     public bool HasSymbolExposure()
     {
-        return _broker.GetPositions().Any(p => IsBotOn(p.Label, p.Symbol, _symbol) && InstanceScope.Owns(_family, p.Label))
-            || _broker.GetPendingOrders().Any(o => IsBotOn(o.Label, o.Symbol, _symbol) && InstanceScope.Owns(_family, o.Label));
+        return HasSymbolExposure(_ => false);
+    }
+
+    /// <summary>
+    /// True when the broker holds a bot position or bot pending order on the symbol that the
+    /// instance owns and that the weekend close does not leave alone at the instant (REC-009,
+    /// REC-021): on a Sunday the trades of the new week (<see cref="IsNewWeekTrade"/>) do not count.
+    /// </summary>
+    /// <param name="nowUtc">Server time.</param>
+    /// <returns>True when there is something left over to close or cancel.</returns>
+    public bool HasSymbolExposure(DateTime nowUtc)
+    {
+        return HasSymbolExposure(time => IsNewWeekTrade(time, nowUtc));
+    }
+
+    /// <summary>
+    /// The bot trades of the symbol that the instance owns and that the weekend close leaves alone
+    /// at the instant because they belong to the new week (REC-021): pending orders as
+    /// <c>order id</c>, then positions as <c>position id</c>, each group ordered by id. Empty on
+    /// every day but a Sunday (UTC).
+    /// </summary>
+    /// <param name="nowUtc">Server time.</param>
+    /// <returns>The trades kept, for the journal and the recovery report.</returns>
+    public IReadOnlyList<string> NewWeekSymbolTrades(DateTime nowUtc)
+    {
+        var kept = new List<string>();
+        kept.AddRange(_broker.GetPendingOrders()
+            .Where(o => IsBotOn(o.Label, o.Symbol, _symbol) && InstanceScope.Owns(_family, o.Label) && IsNewWeekTrade(o.CreatedTimeUtc, nowUtc))
+            .OrderBy(o => o.Id)
+            .Select(o => "order " + Text(o.Id)));
+        kept.AddRange(_broker.GetPositions()
+            .Where(p => IsBotOn(p.Label, p.Symbol, _symbol) && InstanceScope.Owns(_family, p.Label) && IsNewWeekTrade(p.OpenTimeUtc, nowUtc))
+            .OrderBy(p => p.Id)
+            .Select(p => "position " + Text(p.Id)));
+        return kept.AsReadOnly();
     }
 
     /// <summary>True when the broker reports the symbol's market open, so requests are accepted again (owner decision of 2026-11-16).</summary>
@@ -131,11 +178,38 @@ public sealed class SafetyActions
         return CloseWhere((symbol, label) => string.Equals(symbol, _symbol, StringComparison.Ordinal) && InstanceScope.Owns(_family, label), reason);
     }
 
+    /// <summary>
+    /// Weekend close at the instant (REC-009, REC-021, spec 8.3 step 9, row CI): as
+    /// <see cref="CloseSymbolTrades(string)"/>, but on a Sunday (UTC) a pending order created,
+    /// and a position opened, at or after 00:00 UTC of that Sunday is left alone
+    /// (<see cref="IsNewWeekTrade"/>). On every other day the same as
+    /// <see cref="CloseSymbolTrades(string)"/>. The caller checks that the market is open.
+    /// </summary>
+    /// <param name="reason">Why, for alerts.</param>
+    /// <param name="nowUtc">Server time.</param>
+    /// <returns>One action per order and position, cancels first, each group ordered by id.</returns>
+    public IReadOnlyList<TradeAction> CloseSymbolTrades(string reason, DateTime nowUtc)
+    {
+        return CloseWhere((symbol, label) => string.Equals(symbol, _symbol, StringComparison.Ordinal) && InstanceScope.Owns(_family, label), time => IsNewWeekTrade(time, nowUtc), reason);
+    }
+
+    private bool HasSymbolExposure(Func<DateTime, bool> leave)
+    {
+        return _broker.GetPositions().Any(p => IsBotOn(p.Label, p.Symbol, _symbol) && InstanceScope.Owns(_family, p.Label) && !leave(p.OpenTimeUtc))
+            || _broker.GetPendingOrders().Any(o => IsBotOn(o.Label, o.Symbol, _symbol) && InstanceScope.Owns(_family, o.Label) && !leave(o.CreatedTimeUtc));
+    }
+
     private IReadOnlyList<TradeAction> CloseWhere(Func<string, string, bool> filter, string reason)
+    {
+        return CloseWhere(filter, _ => false, reason);
+    }
+
+    // REC-021: leave is given the creation time of an order and the open time of a position; a trade it accepts is not touched.
+    private IReadOnlyList<TradeAction> CloseWhere(Func<string, string, bool> filter, Func<DateTime, bool> leave, string reason)
     {
         var actions = new List<TradeAction>();
         List<PendingOrderInfo> orders = _broker.GetPendingOrders()
-            .Where(o => RiskEngine.IsBotLabel(o.Label) && filter(o.Symbol, o.Label))
+            .Where(o => RiskEngine.IsBotLabel(o.Label) && filter(o.Symbol, o.Label) && !leave(o.CreatedTimeUtc))
             .OrderBy(o => o.Id)
             .ToList();
         foreach (PendingOrderInfo order in orders)
@@ -153,7 +227,7 @@ public sealed class SafetyActions
         }
 
         List<PositionInfo> positions = _broker.GetPositions()
-            .Where(p => RiskEngine.IsBotLabel(p.Label) && filter(p.Symbol, p.Label))
+            .Where(p => RiskEngine.IsBotLabel(p.Label) && filter(p.Symbol, p.Label) && !leave(p.OpenTimeUtc))
             .OrderBy(p => p.Id)
             .ToList();
         foreach (PositionInfo position in positions)

@@ -291,6 +291,7 @@ public sealed class RecoveryService
             Risk = guard.Text,
             CatchUp = Describe(catchUp.Actions),
             WeekendClosePending = catchUp.WeekendClosePending,
+            WeekendKept = catchUp.WeekendKept,
             State = state,
             NewsEnabled = _newsEnabled,
             ParameterHash = _parameterHash,
@@ -536,18 +537,24 @@ public sealed class RecoveryService
             actions.AddRange(GuardActions(guard));
         }
 
+        // REC-021 (row CI): on a Sunday (UTC) the weekend close leaves alone what was created or opened since 00:00 UTC.
         bool pending = false;
-        if (_safety.InWeekendWindow(now) && _safety.HasSymbolExposure())
+        IReadOnlyList<string> kept = Array.Empty<string>();
+        if (_safety.InWeekendWindow(now))
         {
-            if (_safety.MarketOpen())
+            kept = _safety.NewWeekSymbolTrades(now);
+            if (_safety.HasSymbolExposure(now))
             {
-                actions.AddRange(_safety.CloseSymbolTrades("weekend close"));
-            }
+                if (_safety.MarketOpen())
+                {
+                    actions.AddRange(_safety.CloseSymbolTrades("weekend close", now));
+                }
 
-            pending = _safety.HasSymbolExposure();
+                pending = _safety.HasSymbolExposure(now);
+            }
         }
 
-        return new CatchUpStep(actions.AsReadOnly(), pending);
+        return new CatchUpStep(actions.AsReadOnly(), pending, kept);
     }
 
     private IReadOnlyList<TradeAction> GuardActions(GuardStatus guard)
@@ -674,5 +681,5 @@ public sealed class RecoveryService
 
     private sealed record JournalStep(int Known, string? Problem);
 
-    private sealed record CatchUpStep(IReadOnlyList<TradeAction> Actions, bool WeekendClosePending);
+    private sealed record CatchUpStep(IReadOnlyList<TradeAction> Actions, bool WeekendClosePending, IReadOnlyList<string> WeekendKept);
 }
