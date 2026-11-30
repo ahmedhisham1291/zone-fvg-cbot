@@ -2652,6 +2652,44 @@ requirements:
       timed exit at LevelExitNy, the Friday close and recovery are
       unchanged, and no position of another family is touched.
 
+  - id: EXE-036
+    wp: WP46
+    spec: "3.11, 6.1, 6.2"
+    verify: scenario
+    status: planned
+    text: >-
+      No order beyond the calendar's coverage (decision of the orchestrating
+      session of 2026-11-30 on the review of WP46, rows CD and CE; extends
+      EXE-015 for every mode). (a) When an order is placed, its expiry is
+      the earliest of three instants: the normal expiry of EXE-015 or, for
+      the kinds with their own expiry (SessionRange, Overnight, LevelBreak),
+      the signal's expiry; the start of the next news window of the symbol;
+      and the coverage end of the news calendar at the server time of the
+      placement. The coverage end at an instant is the latest coverage end
+      among the live sources whose data is trusted at that instant (NWS-007,
+      NWS-008); in a backtest it is the coverage end of the embedded
+      history, when the history covers the instant; with NewsEnabled false
+      it is that of the stand-in history, so nothing is shortened. (b) The
+      remaining life is judged on the result as in EXE-015: with fewer than
+      15 minutes from the placement to the expiry the signal is skipped as
+      ExpiryTooShort; when the coverage end alone is the earliest of the
+      three, the record names the end of the calendar's coverage, otherwise
+      the record is as before. (c) When no coverage end
+      can be read at the placement, no order is placed and the signal is
+      skipped as NewsCalendarUnavailable. (d) The news service gains only a
+      read-only way to give that coverage end. What is downloaded, what a
+      download must hold to be accepted, the news week, the cache, the trust
+      rule, the status and the windows do not change. (e) A FakeBroker
+      scenario with the news filter on and a LevelBreak core: with a
+      calendar of the ending week (coverage end Monday 00:00 UTC, no Monday
+      event in it), the order decided at the 18:15 New York bar on a Sunday
+      is placed with the expiry Monday 00:00 UTC exactly, in US winter time
+      (placed at 23:15 UTC) and in US summer time (placed at 22:15 UTC); the
+      broker ends it at that time when price has not reached the level; no
+      order is placed again for that trading day; the order of a Tuesday to
+      Friday trading day keeps the signal's own expiry; and a news window
+      before that expiry still ends the order at the window's start.
+
   - id: PLT-018
     wp: WP39
     spec: "2, 3.9, 4.1, 7, 7.1, 12.1"

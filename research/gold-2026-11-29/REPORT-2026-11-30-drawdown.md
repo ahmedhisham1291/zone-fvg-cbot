@@ -137,6 +137,47 @@ Risks in the order SessionRange / LevelBreak / Overnight; in brackets the stress
 
 Half of the starts of the chosen plan dipped no more than about 2%, and 95% no more than 5.3%.
 
+## Addendum of the same day: the Monday order ends at Monday 00:00 UTC
+
+The independent review of the LevelBreak build (pull request 116) found that the order of the Monday
+trading day is placed on Sunday evening, at 18:15 New York, while the news calendar the bot trusts
+then ends at Monday 00:00 UTC. The bot cannot know Monday's news windows at that moment. From spec
+v0.23 (row CD) no order rests beyond the end of the trusted calendar, so this order lives 45 minutes
+in US winter time and 1 hour 45 minutes in summer time instead of about 18 hours. All figures above
+were computed with the full life. `dd_monday_cap.py` computes them again with the short life, both
+changes applied.
+
+| | Stand-in calendar, full life | Stand-in calendar, short life | No calendar, full life | No calendar, short life |
+|---|---|---|---|---|
+| LevelBreak trades | 211 | 176 | 256 | 215 |
+| LevelBreak total | +44.5R | +39.6R | +51.6R | +46.0R |
+| of it development / holdout | +19.9R / +24.6R | +21.1R / +18.5R | +27.4R / +24.2R | +28.1R / +17.9R |
+| Trades of the Monday trading day | 47, +12.0R | 12, +7.1R | 53, +12.7R | 12, +7.1R |
+| Plan 0.6 / 0.6 / 0.5: average month, largest drawdown | +0.88%, 4.05% | +0.85%, 3.79% | +1.00%, 4.49% | +0.96%, 4.24% |
+| Plan 0.7 / 0.7 / 0.5 (funded stage): average month, largest drawdown | +1.01%, 4.55% | +0.97%, 4.24% | +1.15%, 5.02% | +1.10%, 4.72% |
+| the same with costs +50% | +0.86%, 5.55% | +0.82%, 5.09% | | |
+
+Funded plan with the short life, stand-in calendar: +0.72% a month in the development years and
++1.49% in the holdout (full life: +0.71% and +1.66%), worst month −1.9%, worst day −1.4%, no losing
+calendar year (2020 +3.0, 2021 +11.8, 2022 +9.5, 2023 +6.7, 2024 +6.9, 2025 +20.7, 2026 +17.7).
+
+The Challenge plan of the owner's choice (1.25 / 0.5 / 1.0, daily budget 2.5%, monthly limit 2%,
+quarter risk from 4% below the peak), stress costs in brackets:
+
+| Monday order | Median | Within 12 months | Within 18 | Slowest | Failed | Deepest dip |
+|---|---|---|---|---|---|---|
+| Full life (the table above) | 10.7 months (12.9) | 57% (44%) | 73% (60%) | 28 (52) | 0% (0%) | −5.9% (−5.8%) |
+| Ends at Monday 00:00 UTC | 11.2 months (13.4) | 55% (43%) | 73% (63%) | 25 (38) | 0% (0%) | −5.8% (−6.7%) |
+
+What this says. The 35 Monday trades that the short life removes made +4.9R in 6.5 years, about a
+tenth of LevelBreak's total, so the plan loses about 0.04 percentage points a month and its largest
+drawdown is a little smaller. The 12 trades that remain filled within the first one or two hours
+after the Sunday reopening; they made +7.1R, which is too few trades to mean anything, and the
+research's fixed spread of 0.30 USD understates the cost at that hour. With stress costs the deepest
+dip of the Challenge plan is 6.7% instead of 5.8%: one sequence of trades, not a trend. The full life
+comes back only if the bot's news week is changed so that the calendar of Sunday evening holds
+Monday's events; that is a news rule of its own and is not built.
+
 ## Limits of this work
 
 - Both changes were found and tuned on the same development years they improve. The holdout shows
