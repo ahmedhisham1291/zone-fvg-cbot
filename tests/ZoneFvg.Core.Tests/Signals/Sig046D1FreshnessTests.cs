@@ -61,7 +61,7 @@ public class Sig046D1FreshnessTests
     {
         // The evaluation bar of the trading day of 11 March opens at 22:00 UTC on 10 March. M15 bars every quarter hour
         // from 8 March 00:00 to the evaluation bar. The last D1 bar opens 24 hours before c.
-        DateTime c = Utc(3, 9, 22, 0, seconds);
+        DateTime c = Utc(3, 9, 22, 0).AddSeconds(seconds);
         List<Bar> d1 = D1(c.AddHours(-48.0), c.AddHours(-24.0));
         DateTime e = Utc(3, 10, 22, 0);
         List<Bar> m15 = M15((Utc(3, 8, 0, 0), e.AddMinutes(15.0)));
