@@ -207,6 +207,40 @@ public sealed class NewsService
     }
 
     /// <summary>
+    /// The end of the coverage of the news calendar at the instant (EXE-036 (a) and (d), spec 6.1
+    /// and 6.2): the latest coverage end among the live sources whose data is trusted at the
+    /// instant (NWS-007, NWS-008); in backtests the coverage end of the embedded history while the
+    /// history is valid and covers the instant. Null when no trusted data covers the instant,
+    /// which is exactly when <see cref="StatusAt"/> is Unavailable. Beyond the returned instant
+    /// the news windows are not known, so the execution layer lets no order rest there. It reads
+    /// state only: nothing is fetched, stored or rebuilt.
+    /// </summary>
+    /// <param name="nowUtc">Server time, kind UTC.</param>
+    /// <returns>The coverage end, exclusive, kind UTC; or null.</returns>
+    /// <exception cref="ArgumentException">The kind of <paramref name="nowUtc"/> is not UTC.</exception>
+    public DateTime? CoverageEndAt(DateTime nowUtc)
+    {
+        NewsGuard.RequireUtc(nowUtc, nameof(nowUtc));
+        if (_isBacktest)
+        {
+            NewsParseResult history = _history!;
+            return history.Covers(nowUtc) ? history.CoverageEndUtc : null;
+        }
+
+        DateTime? end = null;
+        for (int i = 0; i < _data.Length; i++)
+        {
+            CachedFeedData? data = _data[i];
+            if (data != null && IsTrusted(data, nowUtc) && (!end.HasValue || data.CoverageEndUtc > end.Value))
+            {
+                end = data.CoverageEndUtc;
+            }
+        }
+
+        return end;
+    }
+
+    /// <summary>
     /// The news checks for a new entry, in this order (NWS-008, NWS-009): the calendar must be
     /// available (NewsFailMode Block); the current time must not be inside a window of the
     /// symbol; none of the three FVG bars, each from its open time to its open time plus
