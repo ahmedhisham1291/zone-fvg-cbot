@@ -138,8 +138,9 @@ runs one of them, chosen with the parameter `EntryMode` at start:
   below.
 
 Everything else (sizing, account limits, news, recovery, FTMO guards,
-alerts) is the same in all modes. The twelve parameters of the group
-"Entry mode" are the first twelve lines of every file in `deploy/params/`:
+alerts) is the same in all modes. The thirteen parameters of the group
+"Entry mode" are the first thirteen lines of every file in `deploy/params/`
+(twelve until spec v0.21; `RangeTrendConfirm` is the thirteenth):
 
 | Parameter | Value in the example files | What it does |
 |---|---|---|
@@ -155,8 +156,20 @@ alerts) is the same in all modes. The twelve parameters of the group
 | `RangeMinWidthAtr` | `0.5` | SessionRange mode: smallest range, in ATR(D1). 0 or more |
 | `RangeStopAtr` | `1.0` | SessionRange mode: stop distance from the entry, in ATR(H4). More than 0 |
 | `RangeTrendFastEma` | `20` | SessionRange mode (spec v0.17, row AY): the side of the day's order. A buy when the D1 EMA(20) is above the D1 EMA(`BiasEmaPeriod`, 50) on the last closed D1 bar, a sell when it is below, no order when they are equal. `0` switches it off: the side then comes from the last D1 close against the D1 EMA(`BiasEmaPeriod`) (spec 3.1), as before v0.17. Allowed: 0, or 2 to `BiasEmaPeriod` − 1 |
+| `RangeTrendConfirm` | `true` | SessionRange mode (spec v0.22, row BX, the "daily confirmation"): a buy also needs yesterday's daily close (the last closed D1 bar) above the D1 EMA(`RangeTrendFastEma`, 20), a sell below it; a close on the wrong side, or exactly on it, gives no order that day. `false` switches it off. `true` with `RangeTrendFastEma=0` makes the bot refuse to start in SessionRange mode, naming `RangeTrendConfirm` |
 
-The eleven values after `EntryMode` are checked at start in every mode: an
+**The daily confirmation in plain words (row BX).** The Asian-range
+strategy now trades only when yesterday's daily close is on the trend side
+of the 20-day average. In the research (stand-in news calendar, 2020 to
+2026) it removed 64 of 206 trades, which together had lost 5.2R; the
+total rose from +47.0R to +52.2R and the largest drawdown fell from 6.1R
+to 4.2R. What it costs: about a third fewer trades, and in four of seven
+calendar years the removed trades were winners on balance; most of the
+gain is from 2021, 2023 and 2026. A refused day has no direction, so it
+has no setup and no `signal` line, as any other day without a setup; the
+next trading day is decided afresh.
+
+The twelve values after `EntryMode` are checked at start in every mode: an
 invalid value (for example `BreakoutStopAtr` = 0, `TrendSlowEmaPeriod` = 1,
 `RangeStopAtr` = 0, `RangeExitNy` = `11:00` or `RangeTrendFastEma` = 1)
 makes the bot refuse to start and name the parameter, also in the other
@@ -164,7 +177,7 @@ modes. That `RangeTrendFastEma` is below `BiasEmaPeriod` is checked in
 SessionRange mode, the only mode that uses it. The four range times are
 New York wall-clock times, written `HH:mm`, each on a 15-minute boundary,
 and read in the order of the trading day, which starts at 17:00 New York.
-The four breakout values are used in Breakout mode only, the seven range
+The four breakout values are used in Breakout mode only, the eight range
 values in SessionRange mode only; in the other modes they produce no signal
 and are not part of the parameter hash. The gold file uses the same twelve
 values as the forex files.
@@ -199,16 +212,37 @@ at the first M15 bar that closes at or after this New York time),
 `LevelLastEntryNy` 12:00 (the order ends; on a Friday not later than
 `FridayNoEntryUtc`), `LevelExitNy` 16:30 (an open position is closed) and
 `LevelStopAtr` 2.0 (stop distance in ATR(H4); above 0, at most 10). The
-target is `RewardRisk` (2.0) times the stop distance. One order per trading
+target is `RewardRisk` (2.0) times the stop distance. A seventh line,
+`LevelStaleHours` 5.0 (spec v0.22, row BY, the "five-hour exit"; 0 to 24,
+`0` switches it off), follows `LevelStopAtr`. One order per trading
 day: when it ends, by its time or before a news window, it is not placed
 again that day. The six values are checked at start in every mode (times
 `HH:mm`, read in the order of the trading day, which starts at 17:00 New
 York) and used in LevelBreak mode only; that `LevelTrendFastEma` is below
 `BiasEmaPeriod` is checked in LevelBreak mode, the only mode that uses it;
-the parameter hash covers them in LevelBreak mode only. The largest-stop
+the parameter hash covers them in LevelBreak mode only (`LevelStaleHours`
+only when it is above 0). The largest-stop
 check (`MaxStopAtr`) does not apply to this mode, the smallest stop
 (`MinStopPips`) and the cost check do. LevelBreak also needs
 `EntryModel=Fvg`.
+
+**The five-hour exit in plain words (row BY).** A 20-day-break trade that
+is still below its entry five hours after the fill is closed (for a sell:
+still above it). The bot looks once, at the first M15 bar that closes five
+hours or more after the broker's fill time, and compares the bid (buy) or
+the ask (sell) with the entry price. A position at or beyond its entry
+then stays with its stop, its target and its 16:30 exit and is not looked
+at again. Only a bar the bot processes live counts: if the bot was not
+running at that bar, or the bar is replayed after a restart, nothing is
+done. Each look writes one journal line, `action duty=level-stale` with
+the outcome (`Closed`, `Kept`, `CloseFailed` or `PriceUnusable`), the
+entry time, the entry price and the bid or ask. A close the broker refuses
+is alerted as a failed close and is not tried again by this rule; the
+position keeps its stop, target and timed exit. In the research (stand-in
+calendar) 87 of 211 trades were closed by it; the total rose from +40.5R
+to +44.5R and the largest drawdown fell from 8.7R to 3.8R. What it costs:
+the winners fall from 58% to 47%, and 43 of the 87 closed trades would
+have ended better if left alone (18.2R given up against 22.2R saved).
 
 **Entry model of ZoneFvg mode (spec 3.9, v0.11).** In ZoneFvg mode the
 parameter `EntryModel` chooses the trigger at a touched zone: `Choch` (the
@@ -325,24 +359,37 @@ for example `auto:0.4USD`, so gold's hash does not depend on the pip size
 the broker reports) and, in Breakout mode, the breakout
 values with the trading window (`TrendSlowEmaPeriod` and
 `BreakoutLastConfirmUtc` only when they are not switched off); in
-SessionRange mode the six range values and `RangeTrendFastEma` when it is
-not 0; in Overnight mode the seven Night values; in LevelBreak mode the six
-Level values. It does not cover the risk and
+SessionRange mode the six range values, `RangeTrendFastEma` when it is
+not 0 and `RangeTrendConfirm` when it is true; in Overnight mode the seven
+Night values; in LevelBreak mode the six Level values and `LevelStaleHours`
+when it is above 0. It does not cover the risk and
 news values (`src/ZoneFvg.Core/Execution/ParameterHash.cs`). If a hash
 differs, a value differs from the accepted run: stop that instance and
 compare the files before it trades. For the example files as they are:
 
 | Settings | Four forex files | Gold file |
 |---|---|---|
-| As the files are (SessionRange, Fvg, `RangeTrendFastEma=20`, all day, the four values automatic) | `3280d399` | `1707751a` |
-| The same with `RangeTrendFastEma=0` (the files of v0.16) | `f949f461` | `f244ee4f` |
+| As the files are (SessionRange, Fvg, `RangeTrendFastEma=20`, `RangeTrendConfirm=true`, all day, the four values automatic) | `ea7a63b5` | `ce28e5f0` |
+| The same with `RangeTrendConfirm=false` (the files of v0.21) | `3280d399` | `1707751a` |
+| The same with `RangeTrendConfirm=false` and `RangeTrendFastEma=0` (the files of v0.16) | `f949f461` | `f244ee4f` |
 | `EntryMode=ZoneFvg`, `EntryModel=Choch`, all day, `ChochUseBias=true` (the files of v0.14 and v0.15) | `13502944` | `2ec9b2fa` |
 | `EntryMode=Breakout`, `EntryModel=Fvg`, 07:00 to 17:00 | `b8e70ce0` | `e404b7eb` |
-| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=20`, 07:00 to 17:00 | `afa64011` | `701d5d77` |
-| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=0`, 07:00 to 17:00 | `f99c0872` | `0edee63e` |
+| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=20`, `RangeTrendConfirm=true`, 07:00 to 17:00 | `1ace4ae8` | `5432523c` |
+| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=20`, `RangeTrendConfirm=false`, 07:00 to 17:00 | `afa64011` | `701d5d77` |
+| `EntryMode=SessionRange`, `EntryModel=Fvg`, `RangeTrendFastEma=0`, `RangeTrendConfirm=false`, 07:00 to 17:00 | `f99c0872` | `0edee63e` |
 | `EntryMode=ZoneFvg`, `EntryModel=Fvg`, 07:00 to 17:00 | `a1e63feb` | `62e25c0b` |
 | `xauusd-overnight.cbotset.example` as it is (`EntryMode=Overnight`, all day) | not used | `caac2d93` |
-| `xauusd-levelbreak.cbotset.example` as it is (`EntryMode=LevelBreak`, all day) | not used | `6c676875` |
+| `xauusd-levelbreak.cbotset.example` as it is (`EntryMode=LevelBreak`, `LevelStaleHours=5.0`, all day) | not used | `305b6342` |
+| The same with `LevelStaleHours=0` (the file of v0.21) | not used | `6c676875` |
+
+**The SessionRange and LevelBreak rows changed with spec v0.22 (rows BX and
+BY, WP47):** the files carry `RangeTrendConfirm=true` and
+`LevelStaleHours=5.0`, which are in the hash; with them switched off the
+hashes are those of v0.21. The Overnight hash does not change. The
+Challenge and funded files of the 2-Step account (section "FTMO 2-Step,
+200,000 USD: two stages" below) give the same hashes as the Instant file of
+the same instance (`ce28e5f0`, `305b6342`, `caac2d93`), because they differ
+only in risk and account values, which are not in the hash.
 
 **The gold column changed with spec v0.21 (row BS, WP46):** gold's automatic
 `MinStopPips` is now 5 USD and is written into the hash text as
@@ -365,7 +412,7 @@ hashlib. Every gold value of the table is asserted in the tests:
 `ParameterHashRangeTrendTests.cs` and `ParameterHashProfileTests.cs` under
 `tests/ZoneFvg.Core.Tests/Execution/`, and `Plt020SessionRangeDefaultsTests.cs`,
 `Plt023CbotLevelBreakTests.cs` and `Plt023ParameterFilesTests.cs` under
-`tests/ZoneFvg.Core.Tests/App/`; the last one reads the nine files line by
+`tests/ZoneFvg.Core.Tests/App/`, with `Plt024DrawdownFilesTests.cs` for the files of v0.22; the last two read the files line by
 line.)
 
 **Check after each start.** The first adapter line ends with the mode, for
@@ -463,10 +510,12 @@ them. On a demo or FTMO Free Trial account, with the XAUUSD file, first:
 
 Then the Challenge. When it is started stays your decision (spec 15.7).
 The gold instance's `hash=` must equal that of the run you judged
-(`1707751a` with the example files as they are, all day; `701d5d77` with
-07:00 to 17:00; `f244ee4f` and `0edee63e` with `RangeTrendFastEma=0`; a run
-made before spec v0.21 shows `2dea1bc3`, `9078773f`, `469b1f35` or
-`57c90d56`, the same settings with the smallest gold stop of 8 USD).
+(`ce28e5f0` with the example files as they are, all day; `5432523c` with
+07:00 to 17:00; `1707751a` and `701d5d77` with `RangeTrendConfirm=false`,
+the files of v0.21; `f244ee4f` and `0edee63e` with also
+`RangeTrendFastEma=0`; a run made before spec v0.21 shows `2dea1bc3`,
+`9078773f`, `469b1f35` or `57c90d56`, the same settings with the smallest
+gold stop of 8 USD).
 
 **Gold as three instances: SessionRange, LevelBreak and Overnight (spec
 v0.18, rows AZ to BE; spec v0.21, rows BO to BW).** Gold runs as three
@@ -475,8 +524,8 @@ file, container, storage, log and heartbeat check:
 
 | Instance | File under `deploy/params/` | Risk per trade | Container and folder on the VPS | Labels | `hash=` of the file as it is |
 |---|---|---|---|---|---|
-| SessionRange | `xauusd.cbotset.example` | `RiskPercent=0.6` | `xauusd`, `params/xauusd/` | `RH-yyyyMMdd`, `RL-yyyyMMdd` | `1707751a` |
-| LevelBreak | `xauusd-levelbreak.cbotset.example` | `RiskPercent=0.6` | `xauusd-levelbreak`, `params/xauusd-levelbreak/` | `LH-yyyyMMdd`, `LL-yyyyMMdd` | `6c676875` |
+| SessionRange | `xauusd.cbotset.example` | `RiskPercent=0.6` | `xauusd`, `params/xauusd/` | `RH-yyyyMMdd`, `RL-yyyyMMdd` | `ce28e5f0` (`1707751a` until v0.21) |
+| LevelBreak | `xauusd-levelbreak.cbotset.example` | `RiskPercent=0.6` | `xauusd-levelbreak`, `params/xauusd-levelbreak/` | `LH-yyyyMMdd`, `LL-yyyyMMdd` | `305b6342` (`6c676875` until v0.21) |
 | Overnight | `xauusd-overnight.cbotset.example` | `RiskPercent=0.5` | `xauusd-overnight`, `params/xauusd-overnight/` | `ON-yyyyMMdd` | `caac2d93` |
 
 The LevelBreak file equals the XAUUSD file except `EntryMode=LevelBreak` and
@@ -541,8 +590,11 @@ position and pending order of the account counted. So after a loss on the
 same Prague day an instance can be refused its order with
 `skip=DailyBudgetExceeded` while another instance holds one: that is the
 shared budget at work, not a fault. The drawdown brake is
-off in all nine files (`DrawdownBrakePercent=0.0`, row BC; the
-`start` line ends with `brake=off`).
+off in the Instant, currency-pair and funded files (`DrawdownBrakePercent=0.0`,
+row BC; the `start` line ends with `brake=off`) and on in the three
+Challenge files of the 2-Step account (row CA: `brake=4/0.25`). These
+numbers are those of the Instant files; the 2-Step account has its own
+(section "FTMO 2-Step, 200,000 USD: two stages").
 
 **Before the three instances trade on a funded or Challenge account (row
 BW).** The gates are unchanged, and the Free Trial comes first:
@@ -1012,24 +1064,74 @@ monthly loss limit (2%, 2,000 USD) are unchanged in percent.
   bot): stop, edit, start, as for `RiskEpochDate` (runbook section 5). How to
   read the line: runbook section 9.
 
-### FTMO 2-Step Challenge (spec row BN)
+### FTMO 2-Step, 200,000 USD: two stages (spec 15.9, rows BZ to CC)
 
-For the owner's FTMO 2-Step Challenge of 200,000 USD, copy the two gold
-files `xauusd-challenge2step.cbotset.example` (SessionRange) and
-`xauusd-overnight-challenge2step.cbotset.example` (Overnight) instead of
-`xauusd` and `xauusd-overnight` into `params/xauusd/bot.cbotset` and
-`params/xauusd-overnight/bot.cbotset`. They equal the funded files except
-six lines: both risk 1.25% per trade (`RiskPercent=1.25`) with the monthly
-loss limit off (`MonthlyLossLimitPercent=0.0`), and the account limits are
-the 2-Step's: `InitialCapital=200000.0`, `FtmoDailyLossPercent=5.0` (5% of
-the 00:00 Prague balance per day), `FtmoMaxLossMode=Static` (a fixed 10%
-floor, 180,000) and `FtmoGuardBufferPercent=1.0`. After passing the
-Challenge and the Verification, switch to the funded files (`xauusd`,
-`xauusd-overnight`), with a new `RiskEpochDate`, while the bot is flat.
-From spec v0.21 the two Challenge files gained the six Level lines and
-nothing else: they keep every value, 1.25% among them. **There is no
-LevelBreak Challenge file** (row BU): which instances run on a Challenge,
-and at which risk, is a separate decision of yours with its own files.
+You will take the FTMO 2-Step Challenge of 200,000 USD and keep the account
+after it. The account has two stages, and each stage has its own three gold
+files (spec 15.9). The cBot's own defaults and the Instant files are not the
+plan for this account; they stay as the fall-back.
+
+| | Challenge stage (first and second phase) | Funded stage |
+|---|---|---|
+| SessionRange (service `xauusd`, `params/xauusd/bot.cbotset`) | `xauusd-challenge2step.cbotset.example`, `RiskPercent=1.25` | `xauusd-funded2step.cbotset.example`, `RiskPercent=0.7` |
+| LevelBreak (service `xauusd-levelbreak`, `params/xauusd-levelbreak/bot.cbotset`) | `xauusd-levelbreak-challenge2step.cbotset.example`, `RiskPercent=0.5` | `xauusd-levelbreak-funded2step.cbotset.example`, `RiskPercent=0.7` |
+| Overnight (service `xauusd-overnight`, `params/xauusd-overnight/bot.cbotset`) | `xauusd-overnight-challenge2step.cbotset.example`, `RiskPercent=1.0` | `xauusd-overnight-funded2step.cbotset.example`, `RiskPercent=0.5` |
+| Daily risk budget (`DailyLossLimitPercent`) | 2.5% (5,000 USD) | 2% (4,000 USD) |
+| Monthly loss limit (`MonthlyLossLimitPercent`) | 2% | 2% |
+| Drawdown brake (`DrawdownBrakePercent` / `DrawdownBrakeFactor`) | 4.0 / 0.25: while the balance is 4% or more below its peak, every new trade risks a quarter of its `RiskPercent`; the full risk comes back as soon as it is less than 4% below. The `start` line ends with `brake=4/0.25` | off (`0.0`), `brake=off` |
+| Kill switch (`MaxDrawdownPercent`) | 8% below the peak balance | the same |
+| Account values | `InitialCapital=200000.0`, `FtmoDailyLossPercent=5.0`, `FtmoMaxLossMode=Static`, `FtmoGuardBufferPercent=1.0` | the same |
+
+`docker-compose.yml` has no extra service for the stages: the same three
+services `xauusd`, `xauusd-levelbreak` and `xauusd-overnight` run in both;
+only the file you copy into each service's `params/<service>/bot.cbotset`
+changes. Each stage file equals the Instant file of the same instance
+except the lines in the table (the tests check this line by line), so the
+`hash=` of the `start` line is the same as with the Instant file:
+`ce28e5f0`, `305b6342` and `caac2d93`.
+
+**`RiskEpochDate` per stage.** Each stage is a new account for the bot:
+set `RiskEpochDate` in all three files to the first day of that account,
+so that the peak balance, the brake and the kill switch start from its
+balance. That is three times: the first day of the first phase, the first
+day of the second phase (a new account with a new balance of 200,000), and
+the first day of the funded account. Change it only while the bot is flat
+(stop, edit, start; runbook section 5). `InitialCapital` stays 200,000 in
+all three.
+
+**What the brake does in the Challenge stage.** After losses that take the
+balance 4% (8,000 USD) or more below its highest point since
+`RiskEpochDate`, each new trade risks a quarter of its usual amount
+(SessionRange 0.3125% instead of 1.25%, LevelBreak 0.125%, Overnight
+0.25%) until the balance is back within 4% of that peak. It slows the way
+down and the way back up; it never closes a trade.
+
+**Order of the steps.**
+
+1. The Free Trial weeks come first, **with the three Challenge files**
+   (row CC): the three instances, the shared limits and the brake as they
+   will run on the Challenge. Fill in
+   [`docs/test-records/WP47-drawdown-rules.md`](../docs/test-records/WP47-drawdown-rules.md)
+   for at least ten trading days, besides the records of the gates above
+   (WP46, WP26, WP43).
+2. The first phase: copy the three Challenge files, set `RiskEpochDate` to
+   its first day.
+3. The second phase: the same three files, `RiskEpochDate` set to its first
+   day. Set `ProfitTargetPercent` to 5 for the second phase (10 in the first).
+4. After the second phase is passed: copy the three funded files and set
+   `RiskEpochDate` to the day the funded account starts, while the bot is
+   flat.
+
+**What the research expects, and what it does not promise.** Challenge
+stage (stand-in calendar, starts every two weeks from June 2020 to June
+2025): every start passed both phases, median 10.7 months, 57% within 12
+months, slowest 28 months, deepest dip −5.9% of the starting balance.
+**Less than a year is not certain with any setting.** Funded stage: +1.01%
+a month on average over 6.5 years, largest drawdown 4.55%, worst month
+−1.9%. **About 1% a month is an average of 6.5 years, not a promise for any
+month or year.** When the calendar of the new week is not there by Sunday
+evening, the Monday LevelBreak order ends at Monday 00:00 UTC, and the
+figures are a little lower (spec 15.9).
 
 ### Gold (XAUUSD)
 

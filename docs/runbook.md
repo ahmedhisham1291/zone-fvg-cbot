@@ -390,23 +390,61 @@ change them yourself (section 7).
   pending order of the bot. The next `consistency` lines then count from that
   day.
 
-## 10. FTMO 2-Step Challenge (200,000 USD, spec row BN)
+## 10. FTMO 2-Step, 200,000 USD: the two stages (spec 15.9, rows BZ to CC)
 
-For the 2-Step Challenge and Verification of 200,000 USD use the two gold
-files `deploy/params/xauusd-challenge2step.cbotset.example` (SessionRange)
-and `deploy/params/xauusd-overnight-challenge2step.cbotset.example`
-(Overnight) in place of `xauusd` and `xauusd-overnight`. They equal the
-funded (FTMO Instant) files except six lines: both risk **1.25%** per trade
-(`RiskPercent=1.25`) with the monthly loss limit off
-(`MonthlyLossLimitPercent=0.0`), and the account limits are the 2-Step's:
-`InitialCapital=200000.0`, `FtmoDailyLossPercent=5.0` (5% daily) and
-`FtmoMaxLossMode=Static` (a fixed 10% floor at 180,000), with
-`FtmoGuardBufferPercent=1.0` (the emergency guard closes everything 2,000
-USD before either floor). The daily budget (2%) and the kill switch (8%)
-are unchanged. After passing, switch to the funded files (`xauusd`,
-`xauusd-overnight`) and set `RiskEpochDate` to the funded account's first
-day, only while the bot is flat (section 5). From spec v0.21 the two
-Challenge files carry the six Level lines and are otherwise unchanged
-(1.25% among their values). There is no LevelBreak Challenge file (row BU):
-whether a LevelBreak instance runs on a Challenge, and at which risk, is a
-separate decision of yours with its own file.
+The account has two stages, and each has three gold files (one per
+instance). The same three containers run in both; only the file in each
+container's `params/<container>/bot.cbotset` changes (deploy/README.md,
+"FTMO 2-Step, 200,000 USD: two stages").
+
+| Container | Challenge stage (both phases) | Funded stage |
+|---|---|---|
+| `xauusd` (SessionRange) | `xauusd-challenge2step.cbotset.example` (1.25% per trade) | `xauusd-funded2step.cbotset.example` (0.7%) |
+| `xauusd-levelbreak` (LevelBreak) | `xauusd-levelbreak-challenge2step.cbotset.example` (0.5%) | `xauusd-levelbreak-funded2step.cbotset.example` (0.7%) |
+| `xauusd-overnight` (Overnight) | `xauusd-overnight-challenge2step.cbotset.example` (1.0%) | `xauusd-overnight-funded2step.cbotset.example` (0.5%) |
+
+- **Challenge stage:** daily risk budget 2.5% (5,000 USD), monthly loss
+  limit 2%, the drawdown brake on: while the balance is 4% or more below its
+  peak, each new trade risks a quarter of its usual amount (`start` line
+  ends with `brake=4/0.25`). Kill switch 8%, emergency guard at −4% for the
+  day (8,000 USD) or at 182,000 USD.
+- **Funded stage:** daily budget 2% (4,000 USD), monthly limit 2%, brake
+  off (`brake=off`), the same kill switch and guard.
+- **`RiskEpochDate`:** each stage's account is a new account for the bot.
+  Set it in all three files to the first day of the first phase, again to
+  the first day of the second phase, and again to the first day of the
+  funded account, each time only while the bot is flat (section 5: stop,
+  edit, start). `InitialCapital` stays 200,000. `ProfitTargetPercent` is 10
+  in the first phase and 5 in the second.
+- **Order:** the Free Trial weeks with the three Challenge files come first
+  (record `docs/test-records/WP47-drawdown-rules.md`, at least ten trading
+  days); then the first phase; then the second; after the second phase is
+  passed, the funded files.
+- The `hash=` of each container is the same in both stages and equal to its
+  Instant file: `ce28e5f0` (SessionRange), `305b6342` (LevelBreak),
+  `caac2d93` (Overnight).
+
+**The two drawdown rules (spec v0.22) in the journal.**
+
+- **SessionRange daily confirmation** (`RangeTrendConfirm=true`): the
+  Asian-range strategy trades only when yesterday's daily close is on the
+  trend side of the 20-day average. A day it refuses has no setup, so no
+  `signal` line and no order, like any other day without a setup. That is
+  the rule at work, not a fault. It costs about a third of the trades; in the
+  research it raised the total and lowered the largest drawdown (6.1R to
+  4.2R).
+- **LevelBreak five-hour exit** (`LevelStaleHours=5.0`): a 20-day-break
+  trade still below its entry (a sell: above it) five hours after the fill
+  is closed at market. Look for `action duty=level-stale` with
+  `outcome=Closed` (closed), `Kept` (at or beyond the entry; it keeps its
+  stop, target and 16:30 exit), `CloseFailed` (the broker refused; an
+  `OrderProblem` alert follows and the rule does not try again; the stop,
+  the target and the 16:30 exit still apply) or `PriceUnusable` (no usable
+  bid or ask; nothing closed). The line shows the entry time, the entry price
+  and the bid or ask. The check happens once, at the first M15 bar five hours
+  or more after the fill, and only while the bot runs: after a restart past
+  that bar nothing is checked. In the research it halved the largest
+  drawdown of LevelBreak (8.7R to 3.8R) and lowered the share of winners
+  (58% to 47%); about half of the trades it closes would have recovered.
+- Switching either rule off (`RangeTrendConfirm=false`, `LevelStaleHours=0`)
+  is your decision; it changes the `hash=` back to that of v0.21.
