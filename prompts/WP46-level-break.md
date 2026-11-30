@@ -95,3 +95,56 @@ Each changed test is listed in the pull request with its old and its new expecta
 ## Done
 
 Tests first, CI green, changed lines covered, all commands of `AGENTS.md` run and pasted (dotnet from CI), the Python checks, status lines to `implemented` only if no decision is open, and a plain summary for the owner: what a third gold instance with `EntryMode` LevelBreak does (a stop order at the 20-day high in an uptrend or the 20-day low in a downtrend from 18:15 to 12:00 New York, stop two H4 ATRs away, target 2R, closed at 16:30 New York), that each of the three gold instances now holds its own one trade while the daily budget, the monthly limit and the kill switch count them together, that gold's smallest stop is 5 USD, and that the files risk 0.6%, 0.6% and 0.5%.
+
+## Round 2 (30 November 2026): EXE-036 and the findings of the review
+
+The validator's verdict on head `4b8bdeb` is FAIL with one blocking finding: the order of the Monday trading day can rest through Monday's news. The decision is spec v0.23, rows CD to CF, and requirement EXE-036. This section adds to everything above; where it says something different, it wins. Same branch and pull request (116). Merge `origin/main` into the branch first; no rebase and no force-push.
+
+### Read first
+
+`docs/spec.md` 0 ("Changes in v0.23", rows CD to CF), 3.11 "Order expiry", 6.1, 6.2 "Coverage", 6.3; EXE-036, EXE-015, NWS-005 to NWS-008; `docs/architecture.md` section 10, the rows of 2026-11-29 and 2026-11-30; the validator's findings as the orchestrating session passes them on.
+
+### Requirement
+
+EXE-036, added to SIG-044, EXE-034, RSK-022 and PLT-023.
+
+### Allowed paths, besides those above
+
+- `src/ZoneFvg.Core/News/NewsService.cs`: one public read-only member that gives the coverage end at an instant. Nothing else under `News/`.
+- `src/ZoneFvg.Core/Execution/PreTradeFilters.cs`: the expiry check and the text of its skip record.
+- `docs/requirements.yml`: the status line of EXE-036.
+- The guides and the record named in step 4.
+
+Still not allowed: the parser, the news week, the cache, the trust rule, the status, the windows and the refresh policy; any signal rule; the weekend rule of recovery; the staleness limits of the bar series.
+
+### Build
+
+1. **Coverage end (EXE-036 (a), (d)).** In `NewsService`, a member such as `CoverageEndAt(DateTime nowUtc)` that returns an instant of kind UTC or no value. Live: the latest `CoverageEndUtc` among the sources for which the existing trust check holds at `nowUtc`; with no trusted source, no value. Backtest mode, which is also how `NewsEnabled` false runs: the history's coverage end when the history covers `nowUtc`, otherwise no value. A `nowUtc` that is not UTC throws as in the other members. It reads state only: no fetch, no write, no new calendar.
+2. **Expiry (EXE-036 (a) to (c)).** `PreTradeFilters.CheckExpiry` takes the earliest of the normal expiry, the next window's start and the coverage end at the candidate's time. `MinOrderLifeMinutes` and the life check stay. A missing coverage end cannot reach this check through the filters: the news check runs first, at the same server time, and skips the signal as NewsCalendarUnavailable. So add no branch for it that no test can reach; read the value so that a missing one can only shorten the order's life to nothing (the way the check already reads the signal's own expiry), which the life check then refuses. The ExpiryTooShort text names the end of the news calendar's coverage when the coverage end alone is the earliest of the three; in every other case, also when it equals the window's start or the normal expiry, the text is as it is today.
+3. **Nothing else moves.** The news check of each kind and every other filter are as they are. The resend of an unclear placement is not changed; where it computes an expiry again, it goes through the same method.
+4. **Guides and record.** `docs/runbook.md`, `deploy/README.md` and `docs/backtest-howto.md`: the LevelBreak order of the Monday trading day ends at Monday 00:00 UTC, 45 minutes after it is placed in US winter time and 1 hour 45 minutes in summer time, and why (row CD); a backtest without a news history shows it with its full life. `docs/runbook.md` and `docs/test-records/WP46-three-instances.md`, where they describe the weekend rule: a start or a reconnect of the LevelBreak instance on a Sunday (UTC) cancels the pending Monday order **and closes a LevelBreak position that has already filled** (row CF (1)). The record's list of duty names gains `protection`, `halt`, `emergency` and `range-void`. The record also asks, for each Sunday evening of the Free Trial: whether the LevelBreak order was placed, its expiry (expected: Monday 00:00 UTC) or the journal's skip reason, and the news lines of that evening (a rejected download says "The document has no event in the current week"). The pass conditions of the record do not change.
+
+### Tests required (tagged EXE-036)
+
+- **Coverage end, live.** One trusted source gives its coverage end. No data, data fetched after the instant, data older than `NewsMaxCacheHours`, and data whose coverage does not contain the instant give no value. One second before the coverage end the value, exactly at it no value. Two trusted sources give the later end; one trusted of two gives that one's.
+- **Coverage end, history.** A history that covers the instant gives its end; before its start, at its end and after it no value; a rejected history no value.
+- **Expiry in the filters, with exact instants.** Coverage end after the normal expiry and no window: the normal expiry. Coverage end equal to the normal expiry: that instant. One second before it: the coverage end. A window that starts before the coverage end: the window's start. A window that starts after the coverage end (a manual blackout on Monday, and a Monday event in a file accepted on Sunday): the coverage end. A life of exactly 15 minutes to the coverage end is placed; one second less is skipped as ExpiryTooShort and the record names the calendar's coverage; a life under 15 minutes to a window or to the normal expiry has the record of today. With no trusted calendar the signal is skipped by the news check as NewsCalendarUnavailable, as before, and no order is placed. One case for each kind of signal: ZoneFvg with Fvg, ZoneFvg with Choch, Breakout, SessionRange, Overnight, LevelBreak.
+- **The scenario of EXE-036 (e)** through `FakeBroker` with the news filter on, worked out by hand in the test's remarks, on a Sunday in US winter time (for example 15 November 2026: the bar closing 23:15 UTC, order `LH-20261116` or `LL-20261116`, expiry 16 November 00:00:00 UTC) and on a Sunday in US summer time (for example 14 June 2026: the bar closing 22:15 UTC, expiry 15 June 00:00:00 UTC). The calendar is one of the ending week: coverage end Monday 00:00 UTC, no Monday event in it. Drive it through the harness's live feed with a fake transport, or, if the harness has none, through an embedded history whose last event lies in the ending week; say which in the pull request (the live path of the coverage end is covered by the unit tests in either case). The parts may be separate tests, each with the calendar it needs. Shown: the expiry at the broker; the broker ends the order at that time when price has not reached the level; no order for that trading day at any later bar, also once the calendar of the new week is trusted; a fill before Monday 00:00 UTC opens the position as usual, with its stop, its target and the timed exit at 16:30 New York on Monday; the order of the Tuesday trading day, decided on Monday evening under the calendar of the new week, has the signal's own expiry, and with a red USD event on Tuesday at 13:30 UTC it ends at 13:00 UTC.
+- Through the core with `NewsEnabled` false: the Sunday order keeps the signal's own expiry (12:00 New York on Monday), so the stand-in calendar shortens nothing.
+
+### Authorisation to change existing tests in this round
+
+An existing test that, with the news filter on, pins an expiry later than the coverage end of the calendar it uses takes the earlier instant; list the test with its old and its new expiry. Where the expiry is not what that test is about, give its calendar a later event instead, so that the coverage reaches past the order's life, and list that too. No assertion is removed or loosened. If any other existing test fails, stop and ask.
+
+### Also in this round (findings of the review, no new requirement)
+
+- **EXE-034 (d), two cores on one `FakeBroker`:** one core has an unresolved placement and places nothing more until it is resolved; the other core, of another family, still places its order.
+- **SIG-044, the form of SIG-019:** a LevelBreak engine started later, with its warm-up satisfied, gives the same signals from its first live evaluation bar as an engine that has run through.
+
+### Decisions already taken (do not reopen them in code)
+
+Rows CD to CF: the bound holds for every order of every mode; the Monday order is not placed again; the weekend rule on a Sunday, a D1 history that is one bar behind, and the daily budget of two instances that decide at the same bar stay as they are in this work package.
+
+### Done, for this round
+
+The pull request gains a section "Round 2": what changed and where, every changed existing test with its old and new expectation, how the scenario's calendar is driven, and the checks for the new head (dotnet from CI). EXE-036 goes to `implemented` only if no decision is open. One sentence more in the plain summary for the owner: the Monday order of the third instance lives only until midnight UTC, because the news calendar of the new week is not known before then.

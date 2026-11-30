@@ -2280,6 +2280,31 @@ requirements:
       changes. Closed bars only, determinism and replay equal to live hold
       as for the other modes (SIG-001, SIG-002, SIG-019).
 
+  - id: SIG-045
+    wp: WP47
+    spec: "3.8, 7"
+    verify: unit
+    status: planned
+    text: >-
+      SessionRange daily confirmation (owner decision of 2026-11-30, row
+      BX). SessionRangeParameters gain RangeTrendConfirm (core default
+      false, so every existing decision and hash is unchanged). With true,
+      the direction of SIG-042 is long only when, besides D1
+      EMA(RangeTrendFastEma) above D1 EMA(BiasEmaPeriod), the close of the
+      last closed D1 bar is above D1 EMA(RangeTrendFastEma); short only
+      when, besides the fast EMA below the slow one, that close is below the
+      fast EMA; a close equal to the fast EMA within PriceMath tolerance, a
+      close on the other side, or a missing value gives no direction and so
+      no setup for that trading day (the one evaluation per trading day and
+      every other rule of SIG-030 to SIG-034 unchanged). The D1 bar, its
+      close and the EMAs are the ones SIG-042 already reads; no forming bar
+      is read. Validation refuses, naming RangeTrendConfirm, a true value
+      together with RangeTrendFastEma 0. The parameter hash of SessionRange
+      carries the field only when it is true, after the RangeTrendFastEma
+      field, so every pinned hash with false stays. The journal shows the
+      direction that was used, as for SIG-042. Determinism, replay equal to
+      live and mirror symmetry hold as before.
+
   - id: EXE-027
     wp: WP37
     spec: "3.9, 5.2"
@@ -2597,6 +2622,77 @@ requirements:
       an entry that would take the day's loss and the open risk of all three
       families beyond the limit.
 
+  - id: EXE-035
+    wp: WP47
+    spec: "3.11, 5.5, 7"
+    verify: scenario
+    status: planned
+    text: >-
+      LevelBreak five-hour exit (owner decision of 2026-11-30, row BY).
+      LevelBreakParameters gain LevelStaleHours (core default 0 = off, so
+      every existing decision and hash is unchanged; from 0 to 24, finite;
+      a refusal names it; the hash of LevelBreak carries the field only
+      when it is above 0, after the LevelStopAtr field). With a value above
+      0, at a closed M15 bar that is processed live and whose close time is
+      c, every open position of the instance's own LevelBreak family on its
+      symbol whose broker entry time e satisfies c - 15 minutes < e +
+      LevelStaleHours <= c is examined once: a buy is closed at market when
+      the current bid is below the position's entry price, a sell when the
+      current ask is above it (PriceMath comparison; equal is not below or
+      above); otherwise it is left alone and never examined again by this
+      rule. A bar that is replayed, or a bar after a gap so that no bar
+      satisfies the condition, examines nothing. A bid or ask that is
+      missing, not finite or not positive closes nothing and is journalled.
+      The close goes through the path of the timed exit (EXE-024 to
+      EXE-026) for that one event; when it fails the failure is journalled
+      and alerted as a failed timed exit is, and the position keeps its
+      stop, its target and its timed exit; this rule does not try again at
+      later bars. The duty is named level-stale in the journal, with the
+      entry time, the entry price and the quote. The stop, the target, the
+      timed exit at LevelExitNy, the Friday close and recovery are
+      unchanged, and no position of another family is touched.
+
+  - id: EXE-036
+    wp: WP46
+    spec: "3.11, 6.1, 6.2"
+    verify: scenario
+    status: planned
+    text: >-
+      No order beyond the calendar's coverage (decision of the orchestrating
+      session of 2026-11-30 on the review of WP46, rows CD and CE; extends
+      EXE-015 for every mode). (a) When an order is placed, its expiry is
+      the earliest of three instants: the normal expiry of EXE-015 or, for
+      the kinds with their own expiry (SessionRange, Overnight, LevelBreak),
+      the signal's expiry; the start of the next news window of the symbol;
+      and the coverage end of the news calendar at the server time of the
+      placement. The coverage end at an instant is the latest coverage end
+      among the live sources whose data is trusted at that instant (NWS-007,
+      NWS-008); in a backtest it is the coverage end of the embedded
+      history, when the history covers the instant; with NewsEnabled false
+      it is that of the stand-in history, so nothing is shortened. (b) The
+      remaining life is judged on the result as in EXE-015: with fewer than
+      15 minutes from the placement to the expiry the signal is skipped as
+      ExpiryTooShort; when the coverage end alone is the earliest of the
+      three, the record names the end of the calendar's coverage, otherwise
+      the record is as before. (c) Without a coverage end no order is
+      placed. That state is the Unavailable status of NWS-008, in which the
+      news check, which runs before the expiry check, has already skipped
+      the signal as NewsCalendarUnavailable; the expiry check adds no second
+      skip reason for it and fails closed if it is ever reached in that
+      state. (d) The news service gains only a
+      read-only way to give that coverage end. What is downloaded, what a
+      download must hold to be accepted, the news week, the cache, the trust
+      rule, the status and the windows do not change. (e) A FakeBroker
+      scenario with the news filter on and a LevelBreak core: with a
+      calendar of the ending week (coverage end Monday 00:00 UTC, no Monday
+      event in it), the order decided at the 18:15 New York bar on a Sunday
+      is placed with the expiry Monday 00:00 UTC exactly, in US winter time
+      (placed at 23:15 UTC) and in US summer time (placed at 22:15 UTC); the
+      broker ends it at that time when price has not reached the level; no
+      order is placed again for that trading day; the order of a Tuesday to
+      Friday trading day keeps the signal's own expiry; and a news window
+      before that expiry still ends the order at the window's start.
+
   - id: PLT-018
     wp: WP39
     spec: "2, 3.9, 4.1, 7, 7.1, 12.1"
@@ -2755,6 +2851,49 @@ requirements:
       come before any funded or Challenge account. A new record
       docs/test-records/WP46-three-instances.md is there for the owner's
       Free Trial check of the three instances.
+
+  - id: PLT-024
+    wp: WP47
+    spec: "7, 10.2, 15.9"
+    verify: unit
+    status: planned
+    text: >-
+      The two drawdown rules in the cBot and the files of the 2-Step
+      account (rows BX to CC). The cBot declares RangeTrendConfirm (default
+      true, group SessionRange, after RangeTrendFastEma) and LevelStaleHours
+      (default 5.0, group LevelBreak, after LevelStopAtr), checks them at
+      start in every mode (a refusal names the parameter as cTrader shows
+      it; RangeTrendConfirm true with RangeTrendFastEma 0 is refused in
+      SessionRange mode) and passes them to the core in their modes. Every
+      file under deploy/params gains the lines RangeTrendConfirm=true and
+      LevelStaleHours=5 in the cBot's order. Challenge stage (row CA):
+      xauusd-challenge2step.cbotset.example,
+      xauusd-overnight-challenge2step.cbotset.example and a new
+      xauusd-levelbreak-challenge2step.cbotset.example equal
+      xauusd.cbotset.example, xauusd-overnight.cbotset.example and
+      xauusd-levelbreak.cbotset.example except InitialCapital=200000.0,
+      FtmoDailyLossPercent=5.0, FtmoMaxLossMode=Static,
+      FtmoGuardBufferPercent=1.0, DailyLossLimitPercent=2.5,
+      MonthlyLossLimitPercent=2.0, DrawdownBrakePercent=4.0,
+      DrawdownBrakeFactor=0.25, RiskPercent=1.25 (SessionRange), 0.5
+      (LevelBreak) and 1.0 (Overnight), and their heartbeat lines. Funded
+      stage (row CB): three new files xauusd-funded2step.cbotset.example,
+      xauusd-levelbreak-funded2step.cbotset.example and
+      xauusd-overnight-funded2step.cbotset.example equal the same three
+      Instant files except InitialCapital=200000.0, FtmoDailyLossPercent=5.0,
+      FtmoMaxLossMode=Static, FtmoGuardBufferPercent=1.0, RiskPercent=0.7
+      (SessionRange), 0.7 (LevelBreak) and 0.5 (Overnight), and their
+      heartbeat lines. The Instant files and the four currency-pair example
+      files change only by the two new lines. Each of the nine gold files
+      and the cBot defaults is accepted by the core's validation (tested),
+      and the pinned hashes are updated. deploy/README.md, docs/runbook.md
+      and docs/backtest-howto.md describe in plain words the two rules, the
+      two stages of the 2-Step account with the three files of each, that
+      RiskEpochDate is set to the first day of each stage's account (first
+      phase, second phase, funded), what the brake does in the Challenge
+      stage, and that the Free Trial weeks come first with the Challenge
+      files. A new record docs/test-records/WP47-drawdown-rules.md is there
+      for the owner's Free Trial check of the two rules.
 
   - id: LAB-001
     wp: WP40
