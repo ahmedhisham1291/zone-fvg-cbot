@@ -2693,6 +2693,70 @@ requirements:
       Friday trading day keeps the signal's own expiry; and a news window
       before that expiry still ends the order at the window's start.
 
+  - id: NWS-016
+    wp: WP48
+    spec: "6.2, rows CG, CH"
+    verify: scenario
+    status: planned
+    text: >-
+      The new week's calendar on a Sunday (spec v0.24 row CG). A Forex
+      Factory download whose download time is on a Sunday (UTC) and that
+      holds at least one event of the next news week (from the coming Monday
+      00:00 UTC to the Monday after) is accepted, with or without an event
+      in the ending week, and covers from 00:00 UTC of that Sunday to the
+      end of the next news week. Every other download is judged as before
+      and covers the current news week. On a Sunday a download with no event
+      in the ending week and none in the next week is rejected; on every
+      other day a download with no event in the current week is rejected,
+      as before. Refresh times, cache, trust (NWS-007), status (NWS-008) and
+      windows do not change. With EXE-036 the LevelBreak order of the Monday
+      trading day then keeps its own expiry or ends at Monday's first news
+      window; without an accepted new-week download it ends at Monday 00:00
+      UTC. Tests: the boundaries Sunday 00:00:00 and Saturday 23:59:59 UTC
+      of the download time; an event at the start and one second before the
+      end of the next news week; a file with only next-week events on a
+      Monday is rejected; and a FakeBroker scenario with the news filter on
+      in which the Sunday order gets the expiry 12:00 New York on Monday,
+      and with a red USD event on Monday 13:30 UTC ends at 13:00 UTC.
+
+  - id: REC-021
+    wp: WP48
+    spec: "8.3, row CI"
+    verify: scenario
+    status: planned
+    text: >-
+      A start or reconnect on a Sunday (spec v0.24 row CI). On a Sunday
+      (UTC) the weekend close of recovery (REC-009) and the weekend duty that
+      waits for the reopening leave alone a bot pending order created, and a
+      bot position opened, at or after 00:00 UTC of that Sunday, as the
+      broker port reports those times. A trade whose time is missing or not
+      UTC counts as left over and is closed or cancelled. On a Friday after
+      FridayCloseUtc and on a Saturday nothing changes. Tests: a LevelBreak
+      order created on Sunday 23:15 UTC is kept and a position opened on
+      Sunday 23:40 UTC is kept; an order created Saturday 23:59:59 UTC is
+      cancelled; an order with no creation time is cancelled; the journal
+      and the recovery report name what was kept.
+
+  - id: SIG-046
+    wp: WP48
+    spec: "3.11, 8.3, row CJ"
+    verify: test
+    status: planned
+    text: >-
+      LevelBreak only from an up-to-date D1 series (spec v0.24 row CJ).
+      (a) With c the close time of the last closed D1 bar (open time plus 24
+      hours) and q the latest of c + n x 24 hours (n = 0, 1, ...) not after
+      the open time of the evaluation bar, the D1 series is behind when a
+      stored M15 bar opens at or after c and before q; the trading day then
+      gives no setup, and the journal says so. The same in the replay and
+      live. (b) In LevelBreak mode recovery treats the D1 series as stale
+      after one bar length of open-market time since the close of its last
+      bar, as in Breakout mode (REC-003). Tests: the boundary of q exactly
+      at, one second before and one second after the evaluation bar's open;
+      a weekend and a market holiday between c and the evaluation (fresh);
+      a series one and two bars behind (behind); a session that started
+      late (behind).
+
   - id: PLT-018
     wp: WP39
     spec: "2, 3.9, 4.1, 7, 7.1, 12.1"
