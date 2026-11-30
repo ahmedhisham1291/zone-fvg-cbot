@@ -92,11 +92,16 @@ public class Plt023CbotLevelBreakTests
             previous = at;
         }
 
+        // WP47 (PLT-024): LevelStaleHours follows the six, before EntryModel; seven LevelBreak declarations (six until v0.21).
+        int stale = Once(source, "[Parameter(\"LevelStaleHours\", DefaultValue = 5.0, Group = \"LevelBreak\")]");
+        Assert.True(stale > previous);
+        Assert.DoesNotContain("[Parameter(", source.Substring(previous + 1, stale - previous - 1), StringComparison.Ordinal);
+        previous = stale;
         int next = Once(source, "[Parameter(\"EntryModel\", DefaultValue = \"Fvg\", Group = \"Entry model\")]");
         Assert.True(next > previous);
         Assert.DoesNotContain("[Parameter(", source.Substring(previous + 1, next - previous - 1), StringComparison.Ordinal);
-        Assert.Equal(6, source.Split("Group = \"LevelBreak\")]", StringSplitOptions.None).Length - 1);
-        Assert.Equal(6, source.Split("[Parameter(\"Level", StringSplitOptions.None).Length - 1);
+        Assert.Equal(7, source.Split("Group = \"LevelBreak\")]", StringSplitOptions.None).Length - 1);
+        Assert.Equal(7, source.Split("[Parameter(\"Level", StringSplitOptions.None).Length - 1);
     }
 
     [Fact]

@@ -91,9 +91,19 @@ public class ParameterHashLevelBreakTests
     [Trait("Req", "SIG-044")]
     public void Canonical_HasOneEntryPerLevelParameter_InTheOrderOfTheRequirement()
     {
-        string[] inOrder = LevelPart.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(entry => entry.Substring(0, entry.IndexOf('='))).ToArray();
+        // The default text (LevelStaleHours 0, off) keeps exactly the six names of SIG-044, in the order of the requirement.
+        string defaultText = ParameterHash.Canonical(new SignalParameters(), new ExecutionParameters(), levelBreak: new LevelBreakParameters());
+        Assert.Equal(CanonicalDefaults + LevelPart, defaultText);
+        string[] defaultOrder = LevelPart.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(entry => entry.Substring(0, entry.IndexOf('='))).ToArray();
+        Assert.Equal(new[] { "LevelLookbackDays", "LevelTrendFastEma", "LevelStartNy", "LevelLastEntryNy", "LevelExitNy", "LevelStopAtr" }, defaultOrder);
 
-        Assert.Equal(new[] { "LevelLookbackDays", "LevelTrendFastEma", "LevelStartNy", "LevelLastEntryNy", "LevelExitNy", "LevelStopAtr" }, inOrder);
+        // WP47 (EXE-035): LevelStaleHours is written after LevelStopAtr only when it is above 0, so the entries are read
+        // from the text with LevelStaleHours 5; the default text keeps the six of SIG-044.
+        string text = ParameterHash.Canonical(new SignalParameters(), new ExecutionParameters(), levelBreak: new LevelBreakParameters { LevelStaleHours = 5.0 });
+        Assert.StartsWith(CanonicalDefaults + LevelPart, text, StringComparison.Ordinal);
+        string[] inOrder = (LevelPart + text.Substring(CanonicalDefaults.Length + LevelPart.Length)).Split(';', StringSplitOptions.RemoveEmptyEntries).Select(entry => entry.Substring(0, entry.IndexOf('='))).ToArray();
+
+        Assert.Equal(new[] { "LevelLookbackDays", "LevelTrendFastEma", "LevelStartNy", "LevelLastEntryNy", "LevelExitNy", "LevelStopAtr", "LevelStaleHours" }, inOrder);
         Assert.Equal(Properties().Select(p => p.Name).ToArray(), inOrder.OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }
 

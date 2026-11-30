@@ -37,7 +37,8 @@ public class SessionRangeParametersTests
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(new[] { "ExitNy", "LastEntryNy", "MinWidthAtr", "RangeEndNy", "RangeStartNy", "RangeTrendFastEma", "StopAtrMult" }, actual);
+        // WP47 (SIG-045): RangeTrendConfirm is the eighth.
+        Assert.Equal(new[] { "ExitNy", "LastEntryNy", "MinWidthAtr", "RangeEndNy", "RangeStartNy", "RangeTrendConfirm", "RangeTrendFastEma", "StopAtrMult" }, actual);
     }
 
     [Fact]
