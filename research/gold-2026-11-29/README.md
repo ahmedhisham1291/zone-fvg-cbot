@@ -53,6 +53,7 @@ python3 challenge_safe.py         # Challenge plans by deepest dip (rules as bui
 python3 challenge_safe_finalists.py
 python3 dd_challenge.py           # the Challenge with the two changes -> challenge_improved.csv
 python3 dd_challenge_finalists.py
+python3 dd_monday_cap.py          # Monday's LevelBreak order ending at Monday 00:00 UTC (spec v0.23) -> monday_cap.csv, challenge_monday_cap.csv
 ```
 
 `dd_sim.py` is the portfolio simulation of `port.py` with a brake factor and the overlays.
