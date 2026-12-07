@@ -18,9 +18,11 @@ namespace ZoneFvg.Research
     /// Series written: the chart's time frame, and m15, h4 and D1 as the platform reports them.
     /// A bar that is still forming is never written.
     /// In spread mode (the default) it writes no bars. It writes one row per minute with the
-    /// spread between bid and ask of the quotes it is given: on a live chart the live quotes, in a
-    /// backtest the quotes of the backtest. Those are the recorded quotes only when the backtest
-    /// runs on tick data.
+    /// spread between bid and ask. On a live chart it records the live quotes until it is stopped,
+    /// and first loads the recorded quotes of the last days from the server. In a backtest it
+    /// records the quotes of the backtest, which are the recorded ones only on tick data.
+    /// Every spread run writes files of its own (the name holds the mode and the start time), so
+    /// that two runs can never write the same file.
     /// </summary>
     [Robot(AccessRights = AccessRights.None, TimeZone = TimeZones.UTC)]
     public class ExportBars : Robot
@@ -30,36 +32,30 @@ namespace ZoneFvg.Research
         private const string SpreadHeader = "time_utc,ticks,spread_min,spread_mean,spread_max,spread_last,bid_last";
         private const int LogBarsPerLine = 12;
         private const int FlushEveryRows = 20000;
-        private const int SpreadFlushEveryRows = 240;
+        private const int SpreadFlushEveryRows = 5000;
+        private const int BarsCheckRows = 600;
+        private const int MaxHistoryQuotes = 6000000;
+        private const int HistoryStepMilliseconds = 700;
 
         private readonly List<BarOutput> _series = new List<BarOutput>();
         private readonly StringBuilder _row = new StringBuilder(96);
-        private readonly long[] _hourTicks = new long[24];
-        private readonly double[] _hourSum = new double[24];
-        private readonly double[] _hourMax = new double[24];
         private bool _toLog;
         private string _priceFormat = "F5";
         private string _meanFormat = "F7";
         private string _folder = string.Empty;
 
-        // Spread mode: the output, the minute being collected and the totals of the run.
-        private StreamWriter? _spreadWriter;
-        private string _spreadFileName = string.Empty;
+        // Spread mode: the quotes of this run, and the loading of past quotes on a live chart.
+        private SpreadSink? _spread;
         private bool _spreadFailed;
-        private DateTime _minuteTime = DateTime.MinValue;
-        private long _minuteTicks;
-        private double _minuteMin;
-        private double _minuteMax;
-        private double _minuteSum;
-        private double _minuteLast;
-        private double _minuteBid;
-        private long _spreadRows;
-        private long _spreadTicks;
-        private long _spreadSkipped;
-        private double _allMin;
-        private double _allMax;
-        private DateTime _firstQuote = DateTime.MinValue;
-        private DateTime _lastQuote = DateTime.MinValue;
+        private bool _stopRequested;
+        private string _stamp = string.Empty;
+        private Ticks? _historyTicks;
+        private DateTime _liveStart = DateTime.MinValue;
+        private DateTime _historyFrom = DateTime.MinValue;
+        private bool _historyDone = true;
+        private int _historyStalls;
+        private long _historyLoads;
+        private long _historySteps;
 
         /// <summary>
         /// Ticked (the default): one row per minute with the spread between bid and ask, and no
@@ -67,6 +63,10 @@ namespace ZoneFvg.Research
         /// </summary>
         [Parameter("Record the spread (bid and ask) instead of the bars", DefaultValue = true)]
         public bool RecordSpread { get; set; }
+
+        /// <summary>Live chart, spread mode: how many days of recorded quotes are loaded at the start. 0: none.</summary>
+        [Parameter("Days of past quotes to load on a live chart", DefaultValue = 20, MinValue = 0, MaxValue = 60)]
+        public int HistoryDays { get; set; }
 
         /// <summary>Tick only if the file export fails: the bars are then printed to the log.</summary>
         [Parameter("Print bars to the log instead of files", DefaultValue = false)]
@@ -129,20 +129,60 @@ namespace ZoneFvg.Research
         /// <summary>Called on every quote. Spread mode only: adds the quote to the minute being collected.</summary>
         protected override void OnTick()
         {
-            if (!RecordSpread || _spreadFailed)
+            var sink = _spread;
+            if (!RecordSpread || sink == null || _spreadFailed)
             {
                 return;
             }
 
             try
             {
-                CollectQuote();
+                sink.Add(Server.TimeInUtc, Symbol.Bid, Symbol.Ask);
             }
             catch (Exception e)
             {
                 // Said once. The run goes on without the spread instead of failing on every quote.
                 _spreadFailed = true;
                 Say("XE the spread can no longer be recorded: " + e.GetType().Name + ": " + e.Message);
+                return;
+            }
+
+            // A backtest on m1 bars gives one quote per minute with the fixed spread of the settings.
+            // It is stopped early, so that it does not write years of rows that say nothing.
+            if (IsBacktesting && !_stopRequested && sink.Rows >= BarsCheckRows && LooksLikeBars(sink))
+            {
+                _stopRequested = true;
+                Say("XW this backtest runs on m1 bars, so it has no recorded spread. It is stopped. "
+                    + "Start the bot on a live chart instead, or choose the data \"Tick data from server\"");
+                Stop();
+            }
+        }
+
+        /// <summary>Live chart, spread mode: loads one more piece of the past quotes.</summary>
+        protected override void OnTimer()
+        {
+            if (_historyDone)
+            {
+                return;
+            }
+
+            try
+            {
+                LoadHistoryStep();
+            }
+            catch (Exception e)
+            {
+                // What has arrived so far is still written.
+                Say("XE the loading of past quotes stopped: " + e.GetType().Name + ": " + e.Message);
+                var ticks = _historyTicks;
+                if (ticks != null && ticks.Count > 0)
+                {
+                    WriteHistory(ticks);
+                }
+                else
+                {
+                    EndHistory();
+                }
             }
         }
 
@@ -445,200 +485,265 @@ namespace ZoneFvg.Research
 
         private void StartSpread(string info)
         {
+            var c = CultureInfo.InvariantCulture;
+            _stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", c);
+            _liveStart = Server.TimeInUtc;
             _toLog = UseLog;
-            if (!_toLog && !TryOpenSpreadFile(info, true) && !TryOpenSpreadFile(info, false))
+
+            // A live run writes plain text and flushes every row, so that its file can be read while
+            // the bot is running. A backtest writes gzip.
+            var sink = new SpreadSink(_priceFormat, _meanFormat, IsBacktesting ? SpreadFlushEveryRows : 1);
+            _spread = sink;
+            if (!_toLog)
             {
-                _toLog = true;
+                var stem = FilePrefix + Clean(SymbolName) + "_Spread_" + (IsBacktesting ? "backtest" : "live") + "_" + _stamp;
+                var opened = IsBacktesting
+                    ? TryOpenSink(sink, stem, info, true) || TryOpenSink(sink, stem, info, false)
+                    : TryOpenSink(sink, stem, info, false);
+                if (!opened)
+                {
+                    _toLog = true;
+                }
             }
 
             Say(_toLog
-                ? "XL the spread is not written to a file - only the summary by hour is printed at the end"
-                : "XF the spread is written to " + _folder + " - let the run reach its end");
+                ? "XL the spread is not written to a file - only the summary by hour is printed"
+                : "XF the spread is written to " + _folder + " as " + sink.FileName);
             if (IsBacktesting)
             {
                 Say("XF backtest: the spread is the recorded one only with the data setting \"Tick data from server\"");
+                return;
+            }
+
+            Say("XF live chart: every quote is recorded until the bot is stopped - leave it running");
+            StartHistory();
+        }
+
+        private void StartHistory()
+        {
+            if (HistoryDays <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                _historyTicks = MarketData.GetTicks();
+                _historyFrom = _liveStart.AddDays(-HistoryDays);
+                _historyDone = false;
+                Say("XH loading the recorded quotes of the last " + HistoryDays.ToString(CultureInfo.InvariantCulture)
+                    + " days - this can take some minutes");
+                Timer.Start(1);
+            }
+            catch (Exception e)
+            {
+                _historyDone = true;
+                Say("XE the past quotes cannot be loaded: " + e.GetType().Name + ": " + e.Message);
             }
         }
 
-        // The spread run has its own two files, so that it never replaces a file of a bar export.
-        private bool TryOpenSpreadFile(string info, bool compress)
+        private void EndHistory()
+        {
+            _historyDone = true;
+            Timer.Stop();
+        }
+
+        // Asks the server for older quotes for a part of a second, then gives the bot back to the
+        // platform. The timer calls it again until the wanted day is reached or nothing older comes.
+        private void LoadHistoryStep()
+        {
+            var ticks = _historyTicks;
+            if (ticks == null)
+            {
+                EndHistory();
+                return;
+            }
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < HistoryStepMilliseconds)
+            {
+                var before = ticks.Count;
+                if (before > 0 && (ticks[0].Time <= _historyFrom || before >= MaxHistoryQuotes))
+                {
+                    WriteHistory(ticks);
+                    return;
+                }
+
+                ticks.LoadMoreHistory();
+                _historyLoads++;
+                if (ticks.Count > before)
+                {
+                    _historyStalls = 0;
+                }
+                else if (++_historyStalls >= 3)
+                {
+                    // Three requests in a row brought nothing: the server has no older quotes.
+                    WriteHistory(ticks);
+                    return;
+                }
+            }
+
+            _historySteps++;
+            if (_historySteps % 10 == 0 && ticks.Count > 0)
+            {
+                var c = CultureInfo.InvariantCulture;
+                Say("XH loaded back to " + ticks[0].Time.ToString("yyyy-MM-dd HH:mm", c)
+                    + " (" + ticks.Count.ToString(c) + " quotes)");
+            }
+        }
+
+        // The loaded quotes that are older than the start of this run, one row per minute.
+        private void WriteHistory(Ticks ticks)
+        {
+            EndHistory();
+            var sink = new SpreadSink(_priceFormat, _meanFormat, SpreadFlushEveryRows);
+            if (!_toLog)
+            {
+                var stem = FilePrefix + Clean(SymbolName) + "_Spread_history_" + _stamp;
+                if (!TryOpenSink(sink, stem, null, true))
+                {
+                    TryOpenSink(sink, stem, null, false);
+                }
+            }
+
+            try
+            {
+                for (var i = 0; i < ticks.Count; i++)
+                {
+                    var tick = ticks[i];
+                    if (tick.Time >= _liveStart)
+                    {
+                        break;
+                    }
+
+                    sink.Add(tick.Time, tick.Bid, tick.Ask);
+                }
+
+                sink.CloseMinute();
+            }
+            catch (Exception e)
+            {
+                Say("XE the past quotes could not be written completely: " + e.GetType().Name + ": " + e.Message);
+            }
+
+            PrintSummary(sink, "history");
+            CloseSink(sink);
+            Say("XH the past quotes are done after " + _historyLoads.ToString(CultureInfo.InvariantCulture)
+                + " requests - the bot keeps recording live quotes until it is stopped");
+        }
+
+        // Each spread output has two files of its own: the rows and, for the run's own quotes, the symbol facts.
+        private bool TryOpenSink(SpreadSink sink, string stem, string? info, bool compress)
         {
             try
             {
                 _folder = Path.GetFullPath(".");
-                var name = FilePrefix + Clean(SymbolName) + "_Spread";
-                System.IO.File.WriteAllText(name + "_info.txt", info + Environment.NewLine);
-                _spreadFileName = name + (compress ? ".csv.gz" : ".csv");
-                _spreadWriter = OpenWriter(_spreadFileName, compress, SpreadHeader);
+                if (info != null)
+                {
+                    System.IO.File.WriteAllText(stem + "_info.txt", info + Environment.NewLine);
+                }
+
+                sink.FileName = stem + (compress ? ".csv.gz" : ".csv");
+                sink.Writer = OpenWriter(sink.FileName, compress, SpreadHeader);
                 return true;
             }
             catch (Exception e)
             {
-                Say("XE the spread file cannot be written (" + (compress ? "gzip" : "plain") + "): "
+                Say("XE the file " + stem + " cannot be written (" + (compress ? "gzip" : "plain") + "): "
                     + e.GetType().Name + ": " + e.Message);
-                CloseSpreadWriter();
+                CloseSink(sink);
                 return false;
             }
         }
 
-        private void CollectQuote()
+        private bool LooksLikeBars(SpreadSink sink)
         {
-            var bid = Symbol.Bid;
-            var ask = Symbol.Ask;
-
-            // A quote without both prices says nothing about the spread. NaN fails both comparisons.
-            if (!(bid > 0.0) || !(ask > 0.0) || double.IsInfinity(bid) || double.IsInfinity(ask))
-            {
-                _spreadSkipped++;
-                return;
-            }
-
-            var now = Server.TimeInUtc;
-            var minute = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Utc);
-            if (minute != _minuteTime)
-            {
-                WriteSpreadMinute();
-                _minuteTime = minute;
-                _minuteTicks = 0;
-                _minuteSum = 0.0;
-            }
-
-            var spread = ask - bid;
-            if (_minuteTicks == 0 || spread < _minuteMin)
-            {
-                _minuteMin = spread;
-            }
-
-            if (_minuteTicks == 0 || spread > _minuteMax)
-            {
-                _minuteMax = spread;
-            }
-
-            _minuteSum += spread;
-            _minuteLast = spread;
-            _minuteBid = bid;
-            _minuteTicks++;
-
-            var hour = now.Hour;
-            if (_hourTicks[hour] == 0 || spread > _hourMax[hour])
-            {
-                _hourMax[hour] = spread;
-            }
-
-            _hourSum[hour] += spread;
-            _hourTicks[hour]++;
-
-            if (_spreadTicks == 0)
-            {
-                _allMin = spread;
-                _allMax = spread;
-                _firstQuote = now;
-            }
-            else if (spread < _allMin)
-            {
-                _allMin = spread;
-            }
-            else if (spread > _allMax)
-            {
-                _allMax = spread;
-            }
-
-            _lastQuote = now;
-            _spreadTicks++;
+            return sink.MaxQuotesPerMinute <= 4 && sink.Max - sink.Min < Symbol.TickSize / 2.0;
         }
 
-        // One row for the minute that has ended. A minute without a quote has no row.
-        private void WriteSpreadMinute()
+        private void PrintSummary(SpreadSink sink, string label)
         {
-            if (_minuteTicks == 0)
-            {
-                return;
-            }
-
-            _spreadRows++;
-            var writer = _spreadWriter;
-            if (writer == null)
-            {
-                return;
-            }
-
             var c = CultureInfo.InvariantCulture;
-            _row.Clear();
-            _row.Append(_minuteTime.ToString("yyyy-MM-dd HH:mm", c)).Append(',')
-                .Append(_minuteTicks.ToString(c)).Append(',')
-                .Append(_minuteMin.ToString(_priceFormat, c)).Append(',')
-                .Append((_minuteSum / _minuteTicks).ToString(_meanFormat, c)).Append(',')
-                .Append(_minuteMax.ToString(_priceFormat, c)).Append(',')
-                .Append(_minuteLast.ToString(_priceFormat, c)).Append(',')
-                .Append(_minuteBid.ToString(_priceFormat, c));
-            writer.WriteLine(_row.ToString());
-
-            // Flushed often: a run on a live chart can be cut off at any time.
-            if (_spreadRows % SpreadFlushEveryRows == 0)
+            for (var hour = 0; hour < 24; hour++)
             {
-                writer.Flush();
+                if (sink.HourQuotes(hour) == 0)
+                {
+                    continue;
+                }
+
+                Say("XP " + label + " hour_utc=" + hour.ToString("00", c)
+                    + " quotes=" + sink.HourQuotes(hour).ToString(c)
+                    + " mean=" + sink.HourMean(hour).ToString(_meanFormat, c)
+                    + " max=" + sink.HourMax(hour).ToString(_priceFormat, c));
             }
+
+            var has = sink.Quotes > 0;
+            Say("XS " + Clean(SymbolName) + "_Spread_" + label
+                + " rows=" + sink.Rows.ToString(c)
+                + " quotes=" + sink.Quotes.ToString(c)
+                + " skipped=" + sink.Skipped.ToString(c)
+                + " first=" + (has ? sink.First.ToString("yyyy-MM-dd HH:mm", c) : "none")
+                + " last=" + (has ? sink.Last.ToString("yyyy-MM-dd HH:mm", c) : "none")
+                + " min=" + (has ? sink.Min.ToString(_priceFormat, c) : "none")
+                + " max=" + (has ? sink.Max.ToString(_priceFormat, c) : "none")
+                + " to=" + (sink.Writer != null ? sink.FileName : "log"));
         }
 
         private void StopSpread()
         {
-            var c = CultureInfo.InvariantCulture;
+            // Stopped while the past quotes were still loading: what has arrived is written.
+            if (!_historyDone)
+            {
+                var ticks = _historyTicks;
+                if (ticks != null && ticks.Count > 0)
+                {
+                    Say("XW stopped before all past quotes were loaded: the history file holds what had arrived");
+                    WriteHistory(ticks);
+                }
+                else
+                {
+                    EndHistory();
+                }
+            }
+
+            var sink = _spread;
+            if (sink == null)
+            {
+                Say("XDONE " + SymbolName + " - nothing was recorded");
+                return;
+            }
+
             try
             {
-                WriteSpreadMinute();
+                sink.CloseMinute();
             }
             catch (Exception e)
             {
                 Say("XE the last spread row could not be written: " + e.GetType().Name + ": " + e.Message);
             }
 
-            _minuteTicks = 0;
-
-            for (var hour = 0; hour < 24; hour++)
-            {
-                if (_hourTicks[hour] == 0)
-                {
-                    continue;
-                }
-
-                Say("XP hour_utc=" + hour.ToString("00", c)
-                    + " ticks=" + _hourTicks[hour].ToString(c)
-                    + " mean=" + (_hourSum[hour] / _hourTicks[hour]).ToString(_meanFormat, c)
-                    + " max=" + _hourMax[hour].ToString(_priceFormat, c));
-            }
-
-            var hasQuotes = _spreadTicks > 0;
-            var toFile = _spreadWriter != null;
-            Say("XS " + Clean(SymbolName) + "_Spread"
-                + " rows=" + _spreadRows.ToString(c)
-                + " ticks=" + _spreadTicks.ToString(c)
-                + " skipped=" + _spreadSkipped.ToString(c)
-                + " first=" + (hasQuotes ? _firstQuote.ToString("yyyy-MM-dd HH:mm", c) : "none")
-                + " last=" + (hasQuotes ? _lastQuote.ToString("yyyy-MM-dd HH:mm", c) : "none")
-                + " min=" + (hasQuotes ? _allMin.ToString(_priceFormat, c) : "none")
-                + " max=" + (hasQuotes ? _allMax.ToString(_priceFormat, c) : "none")
-                + " to=" + (toFile ? _spreadFileName : "log"));
-
-            if (!hasQuotes)
+            PrintSummary(sink, IsBacktesting ? "backtest" : "live");
+            var toFile = sink.Writer != null;
+            if (sink.Quotes == 0)
             {
                 Say("XW no quote arrived, so nothing was recorded");
             }
-            else if (IsBacktesting && _allMax - _allMin < Symbol.TickSize / 2.0)
+            else if (IsBacktesting && LooksLikeBars(sink))
             {
-                Say("XW the spread was the same on every quote. That is what a backtest on m1 bars gives: "
-                    + "in the backtest settings choose the data \"Tick data from server\" and run it again");
+                Say("XW this backtest ran on m1 bars: the file holds the fixed spread of the backtest settings, "
+                    + "not the recorded one");
             }
 
-            CloseSpreadWriter();
+            CloseSink(sink);
             Say(toFile
                 ? "XDONE " + SymbolName + " - the spread file is in " + _folder
                 : "XDONE " + SymbolName + " - save this log and send it");
         }
 
-        private void CloseSpreadWriter()
+        private void CloseSink(SpreadSink sink)
         {
-            var writer = _spreadWriter;
-            _spreadWriter = null;
+            var writer = sink.Writer;
+            sink.Writer = null;
             if (writer == null)
             {
                 return;
@@ -650,7 +755,7 @@ namespace ZoneFvg.Research
             }
             catch (Exception e)
             {
-                Say("XE closing " + _spreadFileName + ": " + e.GetType().Name + ": " + e.Message);
+                Say("XE closing " + sink.FileName + ": " + e.GetType().Name + ": " + e.Message);
             }
         }
 
@@ -659,6 +764,168 @@ namespace ZoneFvg.Research
         {
             Print("{0}", text);
         }
+
+        // Collects quotes into one row per minute, and keeps the totals by hour of the day.
+        private sealed class SpreadSink
+        {
+            private readonly long[] _hourQuotes = new long[24];
+            private readonly double[] _hourSum = new double[24];
+            private readonly double[] _hourMax = new double[24];
+            private readonly StringBuilder _row = new StringBuilder(96);
+            private readonly string _priceFormat;
+            private readonly string _meanFormat;
+            private readonly int _flushEveryRows;
+            private DateTime _minuteTime = DateTime.MinValue;
+            private long _minuteQuotes;
+            private double _minuteMin;
+            private double _minuteMax;
+            private double _minuteSum;
+            private double _minuteLast;
+            private double _minuteBid;
+
+            public SpreadSink(string priceFormat, string meanFormat, int flushEveryRows)
+            {
+                _priceFormat = priceFormat;
+                _meanFormat = meanFormat;
+                _flushEveryRows = flushEveryRows < 1 ? 1 : flushEveryRows;
+            }
+
+            public StreamWriter? Writer { get; set; }
+
+            public string FileName { get; set; } = string.Empty;
+
+            public long Rows { get; private set; }
+
+            public long Quotes { get; private set; }
+
+            public long Skipped { get; private set; }
+
+            public long MaxQuotesPerMinute { get; private set; }
+
+            public double Min { get; private set; }
+
+            public double Max { get; private set; }
+
+            public DateTime First { get; private set; } = DateTime.MinValue;
+
+            public DateTime Last { get; private set; } = DateTime.MinValue;
+
+            public long HourQuotes(int hour)
+            {
+                return _hourQuotes[hour];
+            }
+
+            public double HourMean(int hour)
+            {
+                return _hourQuotes[hour] == 0 ? 0.0 : _hourSum[hour] / _hourQuotes[hour];
+            }
+
+            public double HourMax(int hour)
+            {
+                return _hourMax[hour];
+            }
+
+            public void Add(DateTime time, double bid, double ask)
+            {
+                // A quote without both prices says nothing about the spread. NaN fails both comparisons.
+                if (!(bid > 0.0) || !(ask > 0.0) || double.IsInfinity(bid) || double.IsInfinity(ask))
+                {
+                    Skipped++;
+                    return;
+                }
+
+                var minute = new DateTime(time.Year, time.Month, time.Day, time.Hour, time.Minute, 0, DateTimeKind.Utc);
+                if (minute != _minuteTime)
+                {
+                    CloseMinute();
+                    _minuteTime = minute;
+                }
+
+                var spread = ask - bid;
+                if (_minuteQuotes == 0 || spread < _minuteMin)
+                {
+                    _minuteMin = spread;
+                }
+
+                if (_minuteQuotes == 0 || spread > _minuteMax)
+                {
+                    _minuteMax = spread;
+                }
+
+                _minuteSum += spread;
+                _minuteLast = spread;
+                _minuteBid = bid;
+                _minuteQuotes++;
+
+                var hour = time.Hour;
+                if (_hourQuotes[hour] == 0 || spread > _hourMax[hour])
+                {
+                    _hourMax[hour] = spread;
+                }
+
+                _hourSum[hour] += spread;
+                _hourQuotes[hour]++;
+
+                if (Quotes == 0)
+                {
+                    Min = spread;
+                    Max = spread;
+                    First = time;
+                }
+                else if (spread < Min)
+                {
+                    Min = spread;
+                }
+                else if (spread > Max)
+                {
+                    Max = spread;
+                }
+
+                Last = time;
+                Quotes++;
+            }
+
+            // Writes the row of the minute being collected. A minute without a quote has no row.
+            public void CloseMinute()
+            {
+                var quotes = _minuteQuotes;
+                if (quotes == 0)
+                {
+                    return;
+                }
+
+                var mean = _minuteSum / quotes;
+                _minuteQuotes = 0;
+                _minuteSum = 0.0;
+                Rows++;
+                if (quotes > MaxQuotesPerMinute)
+                {
+                    MaxQuotesPerMinute = quotes;
+                }
+
+                var writer = Writer;
+                if (writer == null)
+                {
+                    return;
+                }
+
+                var c = CultureInfo.InvariantCulture;
+                _row.Clear();
+                _row.Append(_minuteTime.ToString("yyyy-MM-dd HH:mm", c)).Append(',')
+                    .Append(quotes.ToString(c)).Append(',')
+                    .Append(_minuteMin.ToString(_priceFormat, c)).Append(',')
+                    .Append(mean.ToString(_meanFormat, c)).Append(',')
+                    .Append(_minuteMax.ToString(_priceFormat, c)).Append(',')
+                    .Append(_minuteLast.ToString(_priceFormat, c)).Append(',')
+                    .Append(_minuteBid.ToString(_priceFormat, c));
+                writer.WriteLine(_row.ToString());
+                if (Rows % _flushEveryRows == 0)
+                {
+                    writer.Flush();
+                }
+            }
+        }
+
 
         private sealed class BarOutput
         {

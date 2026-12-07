@@ -48,29 +48,44 @@ is still forming is never written.
 
 The bar files hold bid prices only, so they say nothing about the spread. In spread mode the
 bot records, for every minute, the spread of the quotes it is given. It writes no bar file and
-replaces none.
+replaces none: every spread run writes files of its own, with the mode and the start time of
+the run in the name.
 
-1. Backtest it once per symbol with "Record the spread (bid and ask) instead of the bars"
-   ticked (the default). Time frame `m1`.
-2. In the backtest settings choose the data "Tick data from server". Only then are the quotes
-   the recorded ones of the broker. On m1 bars the platform applies the fixed or random spread
-   of the backtest settings; the bot then warns at the end (a line starting with `XW`).
-3. Tick data is large. A few weeks to a few months are enough for the spread by time of day.
-4. Let the run reach its end (`XDONE`). The bot can also run on a live chart: it then records
-   the live quotes until it is stopped.
+**On a live chart (the usual way).** Add the bot to a chart of the symbol, leave "Record the
+spread (bid and ask) instead of the bars" ticked and press Start. One instance per symbol.
+
+- It records every live quote until it is stopped. The file is plain text and is flushed every
+  minute, so it can be read while the bot runs.
+- At the start it also loads the recorded quotes of the last days from the server (parameter
+  "Days of past quotes to load on a live chart", default 20, 0 turns it off) and writes them to
+  a second file. This takes some minutes; lines starting with `XH` show the progress.
+
+**In a backtest.** Only on the data "Tick data from server" are the quotes the recorded ones of
+the broker. On m1 bars the platform applies the fixed or random spread of the backtest settings,
+with one quote per minute; the bot notices this after 600 rows, says so (a line starting with
+`XW`) and stops.
 
 | File | Content |
 |---|---|
-| `ExportBars_<SYMBOL>_Spread.csv.gz` | One row per minute that had a quote |
-| `ExportBars_<SYMBOL>_Spread_info.txt` | The symbol facts of this run |
+| `ExportBars_<SYMBOL>_Spread_live_<start>.csv` | Live quotes of one run, one row per minute |
+| `ExportBars_<SYMBOL>_Spread_history_<start>.csv.gz` | The past quotes loaded at the start of that run |
+| `ExportBars_<SYMBOL>_Spread_backtest_<start>.csv.gz` | The quotes of one backtest |
+| `ExportBars_<SYMBOL>_Spread_<mode>_<start>_info.txt` | The symbol facts of the run |
+
+`<start>` is the UTC clock time at which the run was started, `yyyyMMdd-HHmmss`. `<SYMBOL>` is
+the symbol name without punctuation, as in the bar files.
 
 Columns: `time_utc` (start of the minute, UTC), `ticks` (quotes in the minute), `spread_min`,
 `spread_mean`, `spread_max`, `spread_last` (ask minus bid, in price units) and `bid_last` (the
-bid of the minute's last quote, to line the rows up with the bar files). `<SYMBOL>` is the
-symbol name without punctuation, as in the bar files.
+bid of the minute's last quote, to line the rows up with the bar files). A minute without a
+quote has no row.
 
-If the file cannot be written, the summary by hour (lines starting with `XP`) is still printed
-to the log at the end.
+If a file cannot be written, the summary by hour (lines starting with `XP`) is still printed
+to the log.
+
+Why every run has its own files: on macOS a second program that opens a file for writing is
+not refused. On 2026-12-07 a live run and a backtest of the same symbol wrote one file at the
+same time and damaged it.
 
 ### If files cannot be written
 
@@ -89,7 +104,8 @@ parameter "Print bars to the log instead of files" forces this mode.
 | `XE` | Something could not be done; the text says what |
 | `XS` | Summary per series at the end: rows, first and last bar. Spread mode: rows, quotes, first and last quote, smallest and largest spread |
 | `XP` | Spread mode: the spread by hour of the day (UTC): quotes, mean and largest spread |
-| `XW` | Spread mode: a warning, for example that the backtest did not run on tick data |
+| `XH` | Spread mode on a live chart: progress of the loading of past quotes |
+| `XW` | Spread mode: a warning, for example that the backtest runs on m1 bars and is stopped |
 | `XDONE` | The run is complete |
 
 ## search
