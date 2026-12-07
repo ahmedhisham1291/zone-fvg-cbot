@@ -56,9 +56,11 @@ spread (bid and ask) instead of the bars" ticked and press Start. One instance p
 
 - It records every live quote until it is stopped. The file is plain text and is flushed every
   minute, so it can be read while the bot runs.
-- At the start it also loads the recorded quotes of the last days from the server (parameter
-  "Days of past quotes to load on a live chart", default 20, 0 turns it off) and writes them to
-  a second file. This takes some minutes; lines starting with `XH` show the progress.
+- It also loads the recorded quotes of the last days from the server (parameter "Days of past
+  quotes to load on a live chart", default 20, 0 turns it off) and writes them to a second file.
+  The loading runs in the background, one request after the other, and never holds up the live
+  recording. Lines starting with `XH` and a small progress file show how far it is. If the
+  server does not answer for 180 seconds, the loading ends and what has arrived is written.
 
 **In a backtest.** Only on the data "Tick data from server" are the quotes the recorded ones of
 the broker. On m1 bars the platform applies the fixed or random spread of the backtest settings,
@@ -68,7 +70,8 @@ with one quote per minute; the bot notices this after 600 rows, says so (a line 
 | File | Content |
 |---|---|
 | `ExportBars_<SYMBOL>_Spread_live_<start>.csv` | Live quotes of one run, one row per minute |
-| `ExportBars_<SYMBOL>_Spread_history_<start>.csv.gz` | The past quotes loaded at the start of that run |
+| `ExportBars_<SYMBOL>_Spread_history_<start>.csv.gz` | The past quotes loaded during that run |
+| `ExportBars_<SYMBOL>_Spread_history_<start>_progress.txt` | One line: the state of that loading |
 | `ExportBars_<SYMBOL>_Spread_backtest_<start>.csv.gz` | The quotes of one backtest |
 | `ExportBars_<SYMBOL>_Spread_<mode>_<start>_info.txt` | The symbol facts of the run |
 
@@ -86,6 +89,10 @@ to the log.
 Why every run has its own files: on macOS a second program that opens a file for writing is
 not refused. On 2026-12-07 a live run and a backtest of the same symbol wrote one file at the
 same time and damaged it.
+
+Why the past quotes are loaded in the background: the second version asked for them with the
+waiting call (`LoadMoreHistory`) from the timer. On the owner's Mac both live runs then wrote no
+row for more than 20 minutes.
 
 ### If files cannot be written
 

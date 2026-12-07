@@ -19,7 +19,7 @@ namespace ZoneFvg.Research
     /// A bar that is still forming is never written.
     /// In spread mode (the default) it writes no bars. It writes one row per minute with the
     /// spread between bid and ask. On a live chart it records the live quotes until it is stopped,
-    /// and first loads the recorded quotes of the last days from the server. In a backtest it
+    /// and loads the recorded quotes of the last days from the server in the background. In a backtest it
     /// records the quotes of the backtest, which are the recorded ones only on tick data.
     /// Every spread run writes files of its own (the name holds the mode and the start time), so
     /// that two runs can never write the same file.
@@ -35,7 +35,10 @@ namespace ZoneFvg.Research
         private const int SpreadFlushEveryRows = 5000;
         private const int BarsCheckRows = 600;
         private const int MaxHistoryQuotes = 6000000;
-        private const int HistoryStepMilliseconds = 700;
+        private const int HistoryWatchSeconds = 15;
+        private const int HistoryTimeoutSeconds = 180;
+        private const int HistoryProgressEvery = 5;
+        private const int MaxHistoryRequests = 5000;
 
         private readonly List<BarOutput> _series = new List<BarOutput>();
         private readonly StringBuilder _row = new StringBuilder(96);
@@ -52,10 +55,14 @@ namespace ZoneFvg.Research
         private Ticks? _historyTicks;
         private DateTime _liveStart = DateTime.MinValue;
         private DateTime _historyFrom = DateTime.MinValue;
+        private DateTime _historyAskedAt = DateTime.MinValue;
+        private string _historyStem = string.Empty;
         private bool _historyDone = true;
+        private bool _historyRequested;
+        private bool _progressFailed;
+        private DateTime _historyEarliestAtAsk = DateTime.MaxValue;
         private int _historyStalls;
         private long _historyLoads;
-        private long _historySteps;
 
         /// <summary>
         /// Ticked (the default): one row per minute with the spread between bid and ask, and no
@@ -158,7 +165,10 @@ namespace ZoneFvg.Research
             }
         }
 
-        /// <summary>Live chart, spread mode: loads one more piece of the past quotes.</summary>
+        /// <summary>
+        /// Live chart, spread mode: starts the loading of past quotes a few seconds after the start,
+        /// and afterwards watches that the server still answers. It never waits for the server itself.
+        /// </summary>
         protected override void OnTimer()
         {
             if (_historyDone)
@@ -168,21 +178,26 @@ namespace ZoneFvg.Research
 
             try
             {
-                LoadHistoryStep();
+                var ticks = _historyTicks;
+                if (ticks == null)
+                {
+                    ticks = MarketData.GetTicks();
+                    _historyTicks = ticks;
+                    ticks.HistoryLoaded += OnHistoryLoaded;
+                    RequestHistory(ticks);
+                    Progress("asked");
+                    return;
+                }
+
+                if (_historyRequested && (DateTime.UtcNow - _historyAskedAt).TotalSeconds > HistoryTimeoutSeconds)
+                {
+                    FinishHistory("the server did not answer a request within "
+                        + HistoryTimeoutSeconds.ToString(CultureInfo.InvariantCulture) + " seconds");
+                }
             }
             catch (Exception e)
             {
-                // What has arrived so far is still written.
-                Say("XE the loading of past quotes stopped: " + e.GetType().Name + ": " + e.Message);
-                var ticks = _historyTicks;
-                if (ticks != null && ticks.Count > 0)
-                {
-                    WriteHistory(ticks);
-                }
-                else
-                {
-                    EndHistory();
-                }
+                FinishHistory("error: " + e.GetType().Name + ": " + e.Message);
             }
         }
 
@@ -519,6 +534,9 @@ namespace ZoneFvg.Research
             StartHistory();
         }
 
+        // The past quotes are asked for in the background (LoadMoreHistoryAsync), one request after the
+        // other, so that the recording of live quotes is never held up. The first version asked with the
+        // waiting call from the timer; on the owner's Mac the bot then wrote no live row for 20 minutes.
         private void StartHistory()
         {
             if (HistoryDays <= 0)
@@ -528,12 +546,12 @@ namespace ZoneFvg.Research
 
             try
             {
-                _historyTicks = MarketData.GetTicks();
                 _historyFrom = _liveStart.AddDays(-HistoryDays);
+                _historyStem = FilePrefix + Clean(SymbolName) + "_Spread_history_" + _stamp;
                 _historyDone = false;
-                Say("XH loading the recorded quotes of the last " + HistoryDays.ToString(CultureInfo.InvariantCulture)
-                    + " days - this can take some minutes");
-                Timer.Start(1);
+                Say("XH the recorded quotes of the last " + HistoryDays.ToString(CultureInfo.InvariantCulture)
+                    + " days are loaded in the background; the live recording goes on meanwhile");
+                Timer.Start(HistoryWatchSeconds);
             }
             catch (Exception e)
             {
@@ -542,68 +560,126 @@ namespace ZoneFvg.Research
             }
         }
 
-        private void EndHistory()
+        private void RequestHistory(Ticks ticks)
         {
-            _historyDone = true;
-            Timer.Stop();
+            _historyEarliestAtAsk = ticks.Count > 0 ? ticks[0].Time : DateTime.MaxValue;
+            _historyAskedAt = DateTime.UtcNow;
+            _historyRequested = true;
+            _historyLoads++;
+            ticks.LoadMoreHistoryAsync();
         }
 
-        // Asks the server for older quotes for a part of a second, then gives the bot back to the
-        // platform. The timer calls it again until the wanted day is reached or nothing older comes.
-        private void LoadHistoryStep()
+        // The server has answered one request: either enough is loaded, or the next request goes out.
+        private void OnHistoryLoaded(TicksHistoryLoadedEventArgs args)
         {
-            var ticks = _historyTicks;
-            if (ticks == null)
+            if (_historyDone)
             {
-                EndHistory();
                 return;
             }
 
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            while (watch.ElapsedMilliseconds < HistoryStepMilliseconds)
+            _historyRequested = false;
+            try
             {
-                var before = ticks.Count;
-                if (before > 0 && (ticks[0].Time <= _historyFrom || before >= MaxHistoryQuotes))
+                var ticks = _historyTicks;
+                if (ticks == null)
                 {
-                    WriteHistory(ticks);
+                    FinishHistory("the quotes are not available");
                     return;
                 }
 
-                ticks.LoadMoreHistory();
-                _historyLoads++;
-                if (ticks.Count > before)
+                // Live quotes also make the list longer, so progress is judged by its oldest quote.
+                var older = ticks.Count > 0 && ticks[0].Time < _historyEarliestAtAsk;
+                _historyStalls = older ? 0 : _historyStalls + 1;
+                if (ticks.Count > 0 && ticks[0].Time <= _historyFrom)
                 {
-                    _historyStalls = 0;
+                    FinishHistory("the wanted day is reached");
                 }
-                else if (++_historyStalls >= 3)
+                else if (ticks.Count >= MaxHistoryQuotes || _historyLoads >= MaxHistoryRequests)
                 {
-                    // Three requests in a row brought nothing: the server has no older quotes.
+                    FinishHistory("the largest number of quotes or of requests is reached");
+                }
+                else if (_historyStalls >= 3)
+                {
+                    FinishHistory("the server has no older quotes");
+                }
+                else
+                {
+                    if (_historyLoads % HistoryProgressEvery == 0)
+                    {
+                        Progress("loading");
+                    }
+
+                    RequestHistory(ticks);
+                }
+            }
+            catch (Exception e)
+            {
+                FinishHistory("error: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        // Ends the loading once, writes what has arrived and says why it ended.
+        private void FinishHistory(string why)
+        {
+            if (_historyDone)
+            {
+                return;
+            }
+
+            _historyDone = true;
+            _historyRequested = false;
+            Timer.Stop();
+            Say("XH the loading of past quotes ended: " + why);
+            var ticks = _historyTicks;
+            if (ticks != null)
+            {
+                ticks.HistoryLoaded -= OnHistoryLoaded;
+                if (ticks.Count > 0)
+                {
                     WriteHistory(ticks);
-                    return;
                 }
             }
 
-            _historySteps++;
-            if (_historySteps % 10 == 0 && ticks.Count > 0)
+            Progress("ended: " + why);
+        }
+
+        // One line in a small file beside the history file, so that the state of the loading can be
+        // read from outside while the bot runs.
+        private void Progress(string state)
+        {
+            var c = CultureInfo.InvariantCulture;
+            var ticks = _historyTicks;
+            var has = ticks != null && ticks.Count > 0;
+            var line = "at=" + DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", c)
+                + " state=" + state
+                + " requests=" + _historyLoads.ToString(c)
+                + " quotes=" + (ticks != null ? ticks.Count.ToString(c) : "0")
+                + " back_to=" + (has ? ticks![0].Time.ToString("yyyy-MM-dd HH:mm", c) : "none")
+                + " wanted=" + _historyFrom.ToString("yyyy-MM-dd HH:mm", c);
+            Say("XH " + line);
+            if (_toLog || _progressFailed)
             {
-                var c = CultureInfo.InvariantCulture;
-                Say("XH loaded back to " + ticks[0].Time.ToString("yyyy-MM-dd HH:mm", c)
-                    + " (" + ticks.Count.ToString(c) + " quotes)");
+                return;
+            }
+
+            try
+            {
+                System.IO.File.WriteAllText(_historyStem + "_progress.txt", line + Environment.NewLine);
+            }
+            catch (Exception e)
+            {
+                _progressFailed = true;
+                Say("XE the progress file cannot be written: " + e.GetType().Name + ": " + e.Message);
             }
         }
 
         // The loaded quotes that are older than the start of this run, one row per minute.
         private void WriteHistory(Ticks ticks)
         {
-            EndHistory();
             var sink = new SpreadSink(_priceFormat, _meanFormat, SpreadFlushEveryRows);
-            if (!_toLog)
+            if (!_toLog && !TryOpenSink(sink, _historyStem, null, true))
             {
-                var stem = FilePrefix + Clean(SymbolName) + "_Spread_history_" + _stamp;
-                if (!TryOpenSink(sink, stem, null, true))
-                {
-                    TryOpenSink(sink, stem, null, false);
-                }
+                TryOpenSink(sink, _historyStem, null, false);
             }
 
             try
@@ -628,8 +704,6 @@ namespace ZoneFvg.Research
 
             PrintSummary(sink, "history");
             CloseSink(sink);
-            Say("XH the past quotes are done after " + _historyLoads.ToString(CultureInfo.InvariantCulture)
-                + " requests - the bot keeps recording live quotes until it is stopped");
         }
 
         // Each spread output has two files of its own: the rows and, for the run's own quotes, the symbol facts.
@@ -692,19 +766,7 @@ namespace ZoneFvg.Research
         private void StopSpread()
         {
             // Stopped while the past quotes were still loading: what has arrived is written.
-            if (!_historyDone)
-            {
-                var ticks = _historyTicks;
-                if (ticks != null && ticks.Count > 0)
-                {
-                    Say("XW stopped before all past quotes were loaded: the history file holds what had arrived");
-                    WriteHistory(ticks);
-                }
-                else
-                {
-                    EndHistory();
-                }
-            }
+            FinishHistory("the bot was stopped before all past quotes were loaded");
 
             var sink = _spread;
             if (sink == null)
