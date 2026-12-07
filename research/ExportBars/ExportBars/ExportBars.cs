@@ -1,6 +1,6 @@
 // Research helper for the strategy search (owner's go of 2026-11-23). NOT part of the trading bot.
-// It only reads bars and writes them out. It places no order, changes no order and reads no
-// account data. See research/README.md.
+// It only reads bars and quotes and writes them out. It places no order, changes no order and
+// reads no account data. See research/README.md.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -17,29 +17,66 @@ namespace ZoneFvg.Research
     /// One row per closed bar: bar open time in UTC, open, high, low, close, tick volume.
     /// Series written: the chart's time frame, and m15, h4 and D1 as the platform reports them.
     /// A bar that is still forming is never written.
+    /// In spread mode (the default) it writes no bars. It writes one row per minute with the
+    /// spread between bid and ask of the quotes it is given: on a live chart the live quotes, in a
+    /// backtest the quotes of the backtest. Those are the recorded quotes only when the backtest
+    /// runs on tick data.
     /// </summary>
     [Robot(AccessRights = AccessRights.None, TimeZone = TimeZones.UTC)]
     public class ExportBars : Robot
     {
         private const string FilePrefix = "ExportBars_";
         private const string Header = "time_utc,open,high,low,close,tick_volume";
+        private const string SpreadHeader = "time_utc,ticks,spread_min,spread_mean,spread_max,spread_last,bid_last";
         private const int LogBarsPerLine = 12;
         private const int FlushEveryRows = 20000;
+        private const int SpreadFlushEveryRows = 240;
 
         private readonly List<BarOutput> _series = new List<BarOutput>();
         private readonly StringBuilder _row = new StringBuilder(96);
+        private readonly long[] _hourTicks = new long[24];
+        private readonly double[] _hourSum = new double[24];
+        private readonly double[] _hourMax = new double[24];
         private bool _toLog;
         private string _priceFormat = "F5";
+        private string _meanFormat = "F7";
         private string _folder = string.Empty;
+
+        // Spread mode: the output, the minute being collected and the totals of the run.
+        private StreamWriter? _spreadWriter;
+        private string _spreadFileName = string.Empty;
+        private bool _spreadFailed;
+        private DateTime _minuteTime = DateTime.MinValue;
+        private long _minuteTicks;
+        private double _minuteMin;
+        private double _minuteMax;
+        private double _minuteSum;
+        private double _minuteLast;
+        private double _minuteBid;
+        private long _spreadRows;
+        private long _spreadTicks;
+        private long _spreadSkipped;
+        private double _allMin;
+        private double _allMax;
+        private DateTime _firstQuote = DateTime.MinValue;
+        private DateTime _lastQuote = DateTime.MinValue;
+
+        /// <summary>
+        /// Ticked (the default): one row per minute with the spread between bid and ask, and no
+        /// bar file. Unticked: the bar files.
+        /// </summary>
+        [Parameter("Record the spread (bid and ask) instead of the bars", DefaultValue = true)]
+        public bool RecordSpread { get; set; }
 
         /// <summary>Tick only if the file export fails: the bars are then printed to the log.</summary>
         [Parameter("Print bars to the log instead of files", DefaultValue = false)]
         public bool UseLog { get; set; }
 
-        /// <summary>Opens the outputs and writes the bars that are already closed.</summary>
+        /// <summary>Opens the outputs and, in bar mode, writes the bars that are already closed.</summary>
         protected override void OnStart()
         {
             _priceFormat = "F" + Symbol.Digits.ToString(CultureInfo.InvariantCulture);
+            _meanFormat = "F" + (Symbol.Digits + 2).ToString(CultureInfo.InvariantCulture);
 
             string info;
             try
@@ -52,6 +89,12 @@ namespace ZoneFvg.Research
             }
 
             Say(info);
+
+            if (RecordSpread)
+            {
+                StartSpread(info);
+                return;
+            }
 
             var chartName = this.TimeFrame.ToString();
             _series.Add(new BarOutput(Bars, SymbolName, chartName, true));
@@ -83,9 +126,35 @@ namespace ZoneFvg.Research
             WriteClosedBars();
         }
 
+        /// <summary>Called on every quote. Spread mode only: adds the quote to the minute being collected.</summary>
+        protected override void OnTick()
+        {
+            if (!RecordSpread || _spreadFailed)
+            {
+                return;
+            }
+
+            try
+            {
+                CollectQuote();
+            }
+            catch (Exception e)
+            {
+                // Said once. The run goes on without the spread instead of failing on every quote.
+                _spreadFailed = true;
+                Say("XE the spread can no longer be recorded: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
         /// <summary>Writes the last closed bars, closes the files and prints one summary line per series.</summary>
         protected override void OnStop()
         {
+            if (RecordSpread)
+            {
+                StopSpread();
+                return;
+            }
+
             WriteClosedBars();
             var c = CultureInfo.InvariantCulture;
             foreach (var s in _series)
@@ -109,14 +178,14 @@ namespace ZoneFvg.Research
                 : "XDONE " + SymbolName + " - files are in " + _folder);
         }
 
-        private static StreamWriter OpenWriter(string fileName, bool compress)
+        private static StreamWriter OpenWriter(string fileName, bool compress, string header)
         {
             var file = new FileStream(fileName, FileMode.Create, FileAccess.Write, FileShare.Read);
             try
             {
                 Stream stream = compress ? new GZipStream(file, CompressionLevel.Optimal) : file;
                 var writer = new StreamWriter(stream, new UTF8Encoding(false), 1 << 16);
-                writer.WriteLine(Header);
+                writer.WriteLine(header);
                 writer.Flush();
                 return writer;
             }
@@ -225,7 +294,7 @@ namespace ZoneFvg.Research
                 foreach (var s in _series)
                 {
                     s.FileName = FilePrefix + s.Name + (compress ? ".csv.gz" : ".csv");
-                    s.Writer = OpenWriter(s.FileName, compress);
+                    s.Writer = OpenWriter(s.FileName, compress, Header);
                 }
 
                 return true;
@@ -371,6 +440,217 @@ namespace ZoneFvg.Research
                 {
                     Say("XE closing " + s.FileName + ": " + e.GetType().Name + ": " + e.Message);
                 }
+            }
+        }
+
+        private void StartSpread(string info)
+        {
+            _toLog = UseLog;
+            if (!_toLog && !TryOpenSpreadFile(info, true) && !TryOpenSpreadFile(info, false))
+            {
+                _toLog = true;
+            }
+
+            Say(_toLog
+                ? "XL the spread is not written to a file - only the summary by hour is printed at the end"
+                : "XF the spread is written to " + _folder + " - let the run reach its end");
+            if (IsBacktesting)
+            {
+                Say("XF backtest: the spread is the recorded one only with the data setting \"Tick data from server\"");
+            }
+        }
+
+        // The spread run has its own two files, so that it never replaces a file of a bar export.
+        private bool TryOpenSpreadFile(string info, bool compress)
+        {
+            try
+            {
+                _folder = Path.GetFullPath(".");
+                var name = FilePrefix + Clean(SymbolName) + "_Spread";
+                System.IO.File.WriteAllText(name + "_info.txt", info + Environment.NewLine);
+                _spreadFileName = name + (compress ? ".csv.gz" : ".csv");
+                _spreadWriter = OpenWriter(_spreadFileName, compress, SpreadHeader);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Say("XE the spread file cannot be written (" + (compress ? "gzip" : "plain") + "): "
+                    + e.GetType().Name + ": " + e.Message);
+                CloseSpreadWriter();
+                return false;
+            }
+        }
+
+        private void CollectQuote()
+        {
+            var bid = Symbol.Bid;
+            var ask = Symbol.Ask;
+
+            // A quote without both prices says nothing about the spread. NaN fails both comparisons.
+            if (!(bid > 0.0) || !(ask > 0.0) || double.IsInfinity(bid) || double.IsInfinity(ask))
+            {
+                _spreadSkipped++;
+                return;
+            }
+
+            var now = Server.TimeInUtc;
+            var minute = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Utc);
+            if (minute != _minuteTime)
+            {
+                WriteSpreadMinute();
+                _minuteTime = minute;
+                _minuteTicks = 0;
+                _minuteSum = 0.0;
+            }
+
+            var spread = ask - bid;
+            if (_minuteTicks == 0 || spread < _minuteMin)
+            {
+                _minuteMin = spread;
+            }
+
+            if (_minuteTicks == 0 || spread > _minuteMax)
+            {
+                _minuteMax = spread;
+            }
+
+            _minuteSum += spread;
+            _minuteLast = spread;
+            _minuteBid = bid;
+            _minuteTicks++;
+
+            var hour = now.Hour;
+            if (_hourTicks[hour] == 0 || spread > _hourMax[hour])
+            {
+                _hourMax[hour] = spread;
+            }
+
+            _hourSum[hour] += spread;
+            _hourTicks[hour]++;
+
+            if (_spreadTicks == 0)
+            {
+                _allMin = spread;
+                _allMax = spread;
+                _firstQuote = now;
+            }
+            else if (spread < _allMin)
+            {
+                _allMin = spread;
+            }
+            else if (spread > _allMax)
+            {
+                _allMax = spread;
+            }
+
+            _lastQuote = now;
+            _spreadTicks++;
+        }
+
+        // One row for the minute that has ended. A minute without a quote has no row.
+        private void WriteSpreadMinute()
+        {
+            if (_minuteTicks == 0)
+            {
+                return;
+            }
+
+            _spreadRows++;
+            var writer = _spreadWriter;
+            if (writer == null)
+            {
+                return;
+            }
+
+            var c = CultureInfo.InvariantCulture;
+            _row.Clear();
+            _row.Append(_minuteTime.ToString("yyyy-MM-dd HH:mm", c)).Append(',')
+                .Append(_minuteTicks.ToString(c)).Append(',')
+                .Append(_minuteMin.ToString(_priceFormat, c)).Append(',')
+                .Append((_minuteSum / _minuteTicks).ToString(_meanFormat, c)).Append(',')
+                .Append(_minuteMax.ToString(_priceFormat, c)).Append(',')
+                .Append(_minuteLast.ToString(_priceFormat, c)).Append(',')
+                .Append(_minuteBid.ToString(_priceFormat, c));
+            writer.WriteLine(_row.ToString());
+
+            // Flushed often: a run on a live chart can be cut off at any time.
+            if (_spreadRows % SpreadFlushEveryRows == 0)
+            {
+                writer.Flush();
+            }
+        }
+
+        private void StopSpread()
+        {
+            var c = CultureInfo.InvariantCulture;
+            try
+            {
+                WriteSpreadMinute();
+            }
+            catch (Exception e)
+            {
+                Say("XE the last spread row could not be written: " + e.GetType().Name + ": " + e.Message);
+            }
+
+            _minuteTicks = 0;
+
+            for (var hour = 0; hour < 24; hour++)
+            {
+                if (_hourTicks[hour] == 0)
+                {
+                    continue;
+                }
+
+                Say("XP hour_utc=" + hour.ToString("00", c)
+                    + " ticks=" + _hourTicks[hour].ToString(c)
+                    + " mean=" + (_hourSum[hour] / _hourTicks[hour]).ToString(_meanFormat, c)
+                    + " max=" + _hourMax[hour].ToString(_priceFormat, c));
+            }
+
+            var hasQuotes = _spreadTicks > 0;
+            var toFile = _spreadWriter != null;
+            Say("XS " + Clean(SymbolName) + "_Spread"
+                + " rows=" + _spreadRows.ToString(c)
+                + " ticks=" + _spreadTicks.ToString(c)
+                + " skipped=" + _spreadSkipped.ToString(c)
+                + " first=" + (hasQuotes ? _firstQuote.ToString("yyyy-MM-dd HH:mm", c) : "none")
+                + " last=" + (hasQuotes ? _lastQuote.ToString("yyyy-MM-dd HH:mm", c) : "none")
+                + " min=" + (hasQuotes ? _allMin.ToString(_priceFormat, c) : "none")
+                + " max=" + (hasQuotes ? _allMax.ToString(_priceFormat, c) : "none")
+                + " to=" + (toFile ? _spreadFileName : "log"));
+
+            if (!hasQuotes)
+            {
+                Say("XW no quote arrived, so nothing was recorded");
+            }
+            else if (IsBacktesting && _allMax - _allMin < Symbol.TickSize / 2.0)
+            {
+                Say("XW the spread was the same on every quote. That is what a backtest on m1 bars gives: "
+                    + "in the backtest settings choose the data \"Tick data from server\" and run it again");
+            }
+
+            CloseSpreadWriter();
+            Say(toFile
+                ? "XDONE " + SymbolName + " - the spread file is in " + _folder
+                : "XDONE " + SymbolName + " - save this log and send it");
+        }
+
+        private void CloseSpreadWriter()
+        {
+            var writer = _spreadWriter;
+            _spreadWriter = null;
+            if (writer == null)
+            {
+                return;
+            }
+
+            try
+            {
+                writer.Dispose();
+            }
+            catch (Exception e)
+            {
+                Say("XE closing " + _spreadFileName + ": " + e.GetType().Name + ": " + e.Message);
             }
         }
 

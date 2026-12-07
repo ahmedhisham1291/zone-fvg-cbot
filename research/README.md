@@ -15,17 +15,18 @@ backtests in cTrader (spec section 13) are unchanged and still decide go or no-g
 
 ## ExportBars
 
-`ExportBars/ExportBars/` is a cBot that writes the closed bars of the chart's symbol to files.
-It has no trading call. The workflow `research-tools` builds `ExportBars.algo` (artifact
-`ExportBars-algo`).
+`ExportBars/ExportBars/` is a cBot with two uses, chosen by its first parameter: it writes the
+closed bars of the chart's symbol to files (bar export), or it writes the spread between bid and
+ask, one row per minute (spread mode, the default since 2026-12-07). It has no trading call. The
+workflow `research-tools` builds `ExportBars.algo` (artifact `ExportBars-algo`).
 
-### How to run it
+### How to run the bar export
 
 1. Open `ExportBars.algo`. cTrader adds it to the list of cBots.
 2. Backtest it the same way as `ZoneFvgBot`, once per symbol: EURUSD, GBPUSD, USDJPY, AUDUSD,
    XAUUSD. Time frame `m1`. Start date as early as the date picker allows, end date today. The
-   data and spread settings are the ones of the earlier backtests. Leave the one parameter
-   unticked.
+   data and spread settings are the ones of the earlier backtests. Untick "Record the spread
+   (bid and ask) instead of the bars" and leave the other parameter unticked.
 3. Let each run reach its end. The last log line starts with `XDONE` and names the folder.
 
 ### What it writes
@@ -43,6 +44,34 @@ In the folder cTrader gives every cBot (on the Mac under `~/cAlgo/Data`), per sy
 Columns: `time_utc` (bar open, UTC), `open`, `high`, `low`, `close`, `tick_volume`. A bar that
 is still forming is never written.
 
+### Spread mode
+
+The bar files hold bid prices only, so they say nothing about the spread. In spread mode the
+bot records, for every minute, the spread of the quotes it is given. It writes no bar file and
+replaces none.
+
+1. Backtest it once per symbol with "Record the spread (bid and ask) instead of the bars"
+   ticked (the default). Time frame `m1`.
+2. In the backtest settings choose the data "Tick data from server". Only then are the quotes
+   the recorded ones of the broker. On m1 bars the platform applies the fixed or random spread
+   of the backtest settings; the bot then warns at the end (a line starting with `XW`).
+3. Tick data is large. A few weeks to a few months are enough for the spread by time of day.
+4. Let the run reach its end (`XDONE`). The bot can also run on a live chart: it then records
+   the live quotes until it is stopped.
+
+| File | Content |
+|---|---|
+| `ExportBars_<SYMBOL>_Spread.csv.gz` | One row per minute that had a quote |
+| `ExportBars_<SYMBOL>_Spread_info.txt` | The symbol facts of this run |
+
+Columns: `time_utc` (start of the minute, UTC), `ticks` (quotes in the minute), `spread_min`,
+`spread_mean`, `spread_max`, `spread_last` (ask minus bid, in price units) and `bid_last` (the
+bid of the minute's last quote, to line the rows up with the bar files). `<SYMBOL>` is the
+symbol name without punctuation, as in the bar files.
+
+If the file cannot be written, the summary by hour (lines starting with `XP`) is still printed
+to the log at the end.
+
 ### If files cannot be written
 
 The bot says so in the log (a line starting with `XE`) and prints the m15, h4 and D1 bars to
@@ -58,7 +87,9 @@ parameter "Print bars to the log instead of files" forces this mode.
 | `XL` | Bars are being printed to the log |
 | `XB` | Bars (log mode): `XB <SYMBOL>_<TimeFrame> yyMMddHHmm,open,high,low,close,volume;...` |
 | `XE` | Something could not be done; the text says what |
-| `XS` | Summary per series at the end: rows, first and last bar |
+| `XS` | Summary per series at the end: rows, first and last bar. Spread mode: rows, quotes, first and last quote, smallest and largest spread |
+| `XP` | Spread mode: the spread by hour of the day (UTC): quotes, mean and largest spread |
+| `XW` | Spread mode: a warning, for example that the backtest did not run on tick data |
 | `XDONE` | The run is complete |
 
 ## search
