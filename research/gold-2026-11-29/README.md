@@ -72,6 +72,7 @@ python3 dd_monday_cap.py          # Monday's LevelBreak order ending at Monday 0
 | `build.py` | Order sets for no calendar, the bot's news rule, and placing again after the window |
 | `plans*.py`, `neighbours*.py`, `figures.py`, `fill_hours.py` | The tables of the report |
 | `challenge_*.py` | FTMO 2-Step pass times |
+| `d1_freshness.py`, `daily_break.py` | Stand-alone checks on the exported bars, each run with the export folder as its argument: the D1 rule of spec v0.24 row CJ, and where M15 bars of gold are absent (spec v0.25 rows CL and CM). They print counts only |
 | `results/*.csv`, `results/all.csv.gz` | The result tables (statistics only, no prices) |
 
 ## Two passes

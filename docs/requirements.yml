@@ -1048,7 +1048,9 @@ requirements:
       of accepted gaps per timeframe and the three newest with both bar open
       times. A gap between two bars fed live blocks entries (Blocked, data
       gap) until the next recovery, which runs at the next timer event,
-      reloads the history and accepts the gap if it is still there.
+      reloads the history and accepts the gap if it is still there. From
+      spec v0.25 (row CL) this holds only for a live gap that the broker's
+      series does not confirm: REC-022 accepts the others at once.
 
   - id: REC-004
     wp: WP07
@@ -2736,6 +2738,108 @@ requirements:
       Sunday 23:40 UTC is kept; an order created Saturday 23:59:59 UTC is
       cancelled; an order with no creation time is cancelled; the journal
       and the recovery report name what was kept.
+
+  - id: REC-022
+    wp: WP49
+    spec: "8.3, 8.4, row CL"
+    verify: scenario
+    status: planned
+    text: >-
+      A live gap that the broker's series confirms is accepted at once
+      (spec v0.25 row CL; decision of the orchestrating session of
+      2026-12-08). When a bar fed live shows a gap to the bar processed
+      before it in its series (REC-003, with the weekend closure, the market
+      holidays and the sessions of REC-016 as closed time, asked first and
+      unchanged), the core reads the 8 newest closed bars of that series
+      from the bar history port before it decides anything else. Only open
+      times are compared. The broker confirms the gap when the list holds a
+      bar with the open time of the arriving bar, holds a bar with the open
+      time of the bar processed last, and holds no bar whose open time lies
+      strictly between the two; the order of the list and a bar that it
+      holds twice do not matter. Then the gap is accepted: one journal line
+      `bar event=no-bars-at-broker timeframe=<D1|H4|M15> from=<open time of
+      the bar processed last> to=<open time of the arriving bar>`; no gap
+      line, no DataGap alert, the data-gap flag is not set, the state does
+      not change because of it, no recovery is started, and the arriving bar
+      goes on through the path of every live bar: the signal engine with
+      replay off, the duties of an M15 bar, and the placement of its
+      signals. In every other case nothing changes against REC-003: the gap
+      line, the DataGap alert, Blocked until the next recovery. The other
+      cases, in this order, and the value of the one field `broker=` that
+      the gap line then carries at its end: a read that throws, or that
+      gives no list or a list with a missing entry, `unreadable`, journaled
+      and counted as an error of source `gap-check` (REC-011) and never
+      thrown on; no bar in the list with the open time of the arriving bar,
+      `bar-not-found`; no bar in the list with the open time of the bar
+      processed last, `earlier-bar-missing` (the list ends before it, or
+      the broker's series does not hold it); a bar in the list strictly
+      between the two, `has-bars` (the bot missed a bar the broker has).
+      The history port is the one of the last start or reconnect. An accepted gap leaves nothing behind: a later bar that the bot
+      misses and the broker has blocks as before, and while a data gap
+      already blocks, an accepted gap does not lift the block. The same for
+      D1, H4 and M15, live and in a backtest, in every entry mode; no
+      parameter, and the parameter hash does not change. Tests, on gold
+      bars built as the owner's log of 2026-12-07 shows them (no M15 bar
+      opens from 22:00 to 22:45 UTC on Monday 2026-12-07; the bars before
+      and after are there): in Overnight mode the bar that closes at 23:15
+      UTC is accepted, the state stays Running, there is no DataGap alert
+      and no recovery, the journal holds the one line with from 2026-12-07
+      21:45 and to 2026-12-07 23:00, and the buy stop of trading day
+      2026-12-08 is placed at 23:15 UTC; the same bars in LevelBreak mode
+      place the order of trading day 2026-12-08 at 23:15 UTC; the same in
+      US summer time (Monday 2026-07-06: no bar from 21:00 to 21:45 UTC,
+      placement at 22:15 UTC); an early close (Thursday 2026-11-26: no bar from 19:30 to 22:45
+      UTC) is accepted and the Overnight order is placed at 23:15 UTC; a
+      gap of exactly one missing bar is accepted when the broker has no bar
+      there; the bar is absent live and present at the broker: Blocked,
+      one DataGap alert, `broker=has-bars`, the signal of the arriving bar
+      is not placed, and recovery replays as before (the existing scenario
+      of REC-003 passes unchanged); the list boundary (the arriving bar the
+      seventh newest of the 8 and the bar processed last the eighth:
+      accepted; the arriving bar the eighth newest: `earlier-bar-missing`;
+      the arriving bar older than the 8: `bar-not-found`); the bar
+      processed last absent from the broker's series:
+      `earlier-bar-missing`; a list that holds the arriving bar twice is
+      decided like one that holds it once; a history read that
+      throws InvalidOperationException, one that throws another exception,
+      a null list and a list with a null entry: Blocked,
+      `broker=unreadable`, one error line of source `gap-check`, the
+      handler does not throw and the bar is still fed; an
+      H4 and a D1 gap confirmed by the broker are accepted; a gap that the
+      weekend, a holiday or a reported session explains writes no line and
+      reads no history; after an accepted gap a missed bar that the broker
+      has still blocks; a bot that accepted the gap live and a bot started
+      after it send the same later broker requests, and in ZoneFvg mode
+      hold the same bias and zones; in LevelBreak mode with the five-hour exit (EXE-035)
+      the first closed M15 bar at or after the fifth hour is examined when
+      the bars before it do not exist at the broker, and is not examined
+      when they exist at the broker and did not reach the bot.
+
+  - id: REC-023
+    wp: WP49
+    spec: "8.4, row CN"
+    verify: scenario
+    status: planned
+    text: >-
+      A repeated bar says whether it is the same bar (spec v0.25 row CN;
+      decision of the orchestrating session of 2026-12-08, after the line
+      of 2026-12-07 23:45 UTC in the owner's three logs). When a live bar is
+      ignored because a bar with its close time, or a later one, was already
+      processed, the journal line `bar event=ignored timeframe= open=
+      reason=already\sprocessed` carries one more field at its end:
+      `same=yes` when the bar processed last in that series has the same
+      open time and the same open, high, low and close; `same=no` when it
+      has the same open time and at least one of the four prices differs;
+      `same=unknown` when the bar processed last in that series has another
+      open time, or there is none. The four prices are compared as they
+      are, without a tolerance: the question is whether it is the same bar.
+      Nothing else changes: the bar is ignored, the signal engine does not
+      see it, no state changes, no alert. Tests: the same M15 bar fed twice
+      gives one line with `same=yes` and the engine sees it once; a bar
+      with the same open time and another close gives `same=no` and the
+      first bar stays the processed one; an older bar fed after a newer one
+      gives `same=unknown`; the existing test of the ignored line passes
+      unchanged.
 
   - id: SIG-046
     wp: WP48
