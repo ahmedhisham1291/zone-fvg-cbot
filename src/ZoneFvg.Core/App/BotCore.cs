@@ -468,7 +468,7 @@ public sealed class BotCore
 
         if (_hasFed && !(close > _lastFedCloseUtc || (close == _lastFedCloseUtc && rank > _lastFedRank)))
         {
-            Write("bar", ("event", "ignored"), ("timeframe", timeFrame.ToString()), ("open", Minute(bar.OpenTimeUtc)), ("reason", "already processed"));
+            Write("bar", ("event", "ignored"), ("timeframe", timeFrame.ToString()), ("open", Minute(bar.OpenTimeUtc)), ("reason", "already processed"), ("same", SameBar(_lastBars[rank], bar)));
             return;
         }
 
@@ -1165,13 +1165,64 @@ public sealed class BotCore
             return;
         }
 
+        // REC-022 (spec v0.25 row CL): the broker's series decides whether bars were missed.
+        BrokerGapAnswer answer = BrokerGapCheck.Decide(BrokerNewestBars(timeFrame), previous.OpenTimeUtc, bar.OpenTimeUtc);
+        if (answer == BrokerGapAnswer.Confirmed)
+        {
+            // No bar exists between the two at the broker: accepted at once, nothing changes and nothing is kept.
+            Write("bar", ("event", "no-bars-at-broker"), ("timeframe", timeFrame.ToString()), ("from", Minute(previous.OpenTimeUtc)), ("to", Minute(bar.OpenTimeUtc)));
+            return;
+        }
+
         string detail = timeFrame + " bars missing between " + Minute(previous.OpenTimeUtc) + " and " + Minute(bar.OpenTimeUtc);
-        Write("bar", ("event", "gap"), ("detail", detail));
+        Write("bar", ("event", "gap"), ("detail", detail), ("broker", BrokerGapCheck.Text(answer)));
         if (!_dataGap)
         {
             _dataGap = true;
             Alert(AlertKind.DataGap, detail + "; entries blocked until recovery reloads the history", now);
         }
+    }
+
+    // REC-022: one read of the newest closed bars of the series from the history port of the last start or
+    // reconnect; never stored. Any failure gives "unreadable" (null): it is journaled, counted and alerted as an
+    // error of source gap-check (REC-011) and never leaves the handler, so the bar is still fed.
+    private IReadOnlyList<Bar?>? BrokerNewestBars(TimeFrame timeFrame)
+    {
+        try
+        {
+            IBarHistory history = _history ?? throw new InvalidOperationException("No " + timeFrame + " bar history port (REC-022).");
+            IReadOnlyList<Bar?>? bars = history.ClosedBars(timeFrame, BrokerGapCheck.BarsRead);
+            if (bars == null)
+            {
+                throw new InvalidOperationException("The " + timeFrame + " bar history gave no list (REC-022).");
+            }
+
+            if (bars.Any(bar => bar == null))
+            {
+                throw new InvalidOperationException("The " + timeFrame + " bar history gave a list with a missing entry (REC-022).");
+            }
+
+            return bars;
+        }
+        catch (Exception exception)
+        {
+            RecordError("gap-check", exception);
+            return null;
+        }
+    }
+
+    // REC-023 (spec v0.25 row CN): whether a repeated bar is the bar processed last in its series. The four prices
+    // are compared as they are, without a tolerance: this is an identity test of two bars, not a comparison of
+    // prices after arithmetic, so PriceMath does not apply.
+    private static string SameBar(Bar? last, Bar bar)
+    {
+        if (last == null || last.OpenTimeUtc != bar.OpenTimeUtc)
+        {
+            return "unknown";
+        }
+
+        bool same = last.Open.Equals(bar.Open) && last.High.Equals(bar.High) && last.Low.Equals(bar.Low) && last.Close.Equals(bar.Close);
+        return same ? "yes" : "no";
     }
 
     // ------------------------------------------------------------------ duties

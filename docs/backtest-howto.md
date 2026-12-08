@@ -642,6 +642,18 @@ closed at 16:30 New York. Neither stop is limited by `MaxStopAtr`. The
 drawdown brake is off by default (`DrawdownBrakePercent` 0; the `start`
 line ends with `brake=off`).
 
+**Use the build of WP49 or later for LevelBreak and Overnight** (spec v0.25,
+rows CL and CM). Both modes decide on the first M15 bar after gold's daily
+break. Earlier builds took the missing hour for a data gap, were Blocked on
+exactly that bar and placed almost no orders: a backtest of these two modes
+made with such a build proves nothing. With this build the log holds, at
+that bar of each trading day, `bar event=no-bars-at-broker timeframe=M15
+from=... to=...` and no `DataGap`; the count of `event=gap` lines in a
+backtest log should be 0 or close to it. Compare the number of trades with
+the research: Overnight about 200 trades a year; LevelBreak about 250
+resting orders and 30 to 40 trades a year. Record both in
+`docs/test-records/WP49-live-gap.md`.
+
 **One instance per run, three logs.** cTrader backtests one instance at a
 time. So run each instance as its own backtest, on the same XAUUSD M15
 chart, with the same period and the same settings of step 17:

@@ -2743,7 +2743,7 @@ requirements:
     wp: WP49
     spec: "8.3, 8.4, row CL"
     verify: scenario
-    status: planned
+    status: implemented
     text: >-
       A live gap that the broker's series confirms is accepted at once
       (spec v0.25 row CL; decision of the orchestrating session of
@@ -2819,7 +2819,7 @@ requirements:
     wp: WP49
     spec: "8.4, row CN"
     verify: scenario
-    status: planned
+    status: implemented
     text: >-
       A repeated bar says whether it is the same bar (spec v0.25 row CN;
       decision of the orchestrating session of 2026-12-08, after the line

@@ -1185,6 +1185,15 @@ digits, tick size, pip size (1, that is 1 USD, is assumed by the values above; i
 trading sessions with the daily break. Write them into
 `docs/test-records/WP11-fault-injection.md` with the PLT-010 check.
 
+From the build of WP49 (spec v0.25, row CL), at the first bar after gold's
+daily break the log of each gold instance shows
+`bar event=no-bars-at-broker timeframe=M15 from=... to=...` (23:15 UTC in US
+winter time, 22:15 UTC in summer time) and the instance stays Running; an
+earlier build wrote `M15 bars missing between ...` there and was Blocked
+for up to a minute, so the Overnight and LevelBreak instances could not
+trade. Install this build before judging those two instances on the Free
+Trial (record `docs/test-records/WP49-live-gap.md`).
+
 ### 11. Check the compose file
 
 ```bash
