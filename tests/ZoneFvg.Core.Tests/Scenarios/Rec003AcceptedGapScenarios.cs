@@ -163,21 +163,65 @@ public class Rec003AcceptedGapScenarios
 
     [Fact]
     [Trait("Req", "REC-003")]
-    public void LiveGap_BarMissingLiveAndInTheHistory_BlocksThenTheNextRecoveryAcceptsItAndALaterSignalIsPlaced()
+    [Trait("Req", "REC-022")]
+    public void LiveGap_BarMissingLiveAndInTheHistory_AcceptedAtTheArrivingBarAndALaterSignalIsPlaced()
     {
-        // The M15 bar opening 07:15 never arrives and is not in the broker's history either.
+        // The M15 bar opening 07:15 never arrives and is not in the broker's history either. Until v0.24 this blocked
+        // until the next recovery; from v0.25 (REC-022) the broker's series confirms the gap at the bar opening 07:30.
         DateTime seven = A.AddHours(-1.0);
         var h = new BotHarness(broker: BotHarness.NewBroker(seven));
         h.History.Missing.Add(A.AddMinutes(-45.0));
         BotCore core = h.Start(seven);
+        RecoveryReport startReport = core.LastReport!;
         h.FeedTo(A.AddMinutes(-45.0));
         h.SkipTo(A.AddMinutes(-30.0));
+
+        h.FeedTo(A.AddMinutes(-15.0));
+
+        Assert.Equal(BotState.Running, core.State);
+        Assert.False(core.DataGap);
+        Assert.Equal(0, h.Alerts(AlertKind.DataGap));
+        Assert.Equal(0, h.Journal.Count("bar", "event=gap"));
+        Assert.Equal(1, h.Journal.Count("bar", "bar event=no-bars-at-broker timeframe=M15 from=2026-03-04\\s07:00 to=2026-03-04\\s07:30"));
+
+        h.Timer(A.AddMinutes(-14.0));
+
+        // No recovery ran: the report is the one of the start, which saw no gap (07:15 had not closed at 07:00).
+        Assert.Equal(BotState.Running, core.State);
+        Assert.False(core.DataGap);
+        Assert.Same(startReport, core.LastReport);
+        Assert.Empty(core.LastReport!.AcceptedGaps);
+
+        h.FeedTo(RecoveryData.Confirmation);
+
+        Assert.Equal(BotState.Running, core.State);
+        Assert.Equal(1, h.Count(BrokerCall.Place));
+        Assert.NotNull(h.ReferenceOrder());
+        ScenarioAssert.Global(h.Broker);
+    }
+
+    [Fact]
+    [Trait("Req", "REC-003")]
+    [Trait("Req", "REC-022")]
+    public void LiveGap_BarMissingLiveAndInTheHistoryButTheReadFails_BlocksThenTheNextRecoveryAcceptsItAndALaterSignalIsPlaced()
+    {
+        // Twin of the test above with the old expectation: the broker's answer cannot be read at the gap, so the gap is
+        // not confirmed (broker=unreadable) and blocks until the next recovery, which accepts it as before.
+        DateTime seven = A.AddHours(-1.0);
+        var h = new BotHarness(broker: BotHarness.NewBroker(seven));
+        h.History.Missing.Add(A.AddMinutes(-45.0));
+        var history = new CountingBarHistory(h.History);
+        BotCore core = h.Start(seven, null, history);
+        h.FeedTo(A.AddMinutes(-45.0));
+        h.SkipTo(A.AddMinutes(-30.0));
+        history.GapReadFault = new InvalidOperationException("history unavailable");
 
         h.FeedTo(A.AddMinutes(-15.0));
 
         Assert.Equal(BotState.Blocked, core.State);
         Assert.True(core.DataGap);
         Assert.Equal(1, h.Alerts(AlertKind.DataGap));
+        Assert.Equal(1, h.Journal.Count("bar", " broker=unreadable"));
 
         h.Timer(A.AddMinutes(-14.0));
 

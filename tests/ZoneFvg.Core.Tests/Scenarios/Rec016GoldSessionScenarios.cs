@@ -80,19 +80,24 @@ public class Rec016GoldSessionScenarios
 
     [Fact]
     [Trait("Req", "REC-016")]
-    public void Live_SameWeekWithoutSessions_TheFirstBreakIsADataGap()
+    [Trait("Req", "REC-022")]
+    public void Live_SameWeekWithoutSessions_TheFirstBreakIsAGapThatTheBrokerConfirms()
     {
+        // Without sessions the model finds the break as a gap; from v0.25 the broker's series (no bar in the break)
+        // confirms it and the gap is accepted with one line (REC-022). A reported session gives no line at all.
         BotHarness h = Harness(withSessions: false);
         BotCore core = h.Start(GoldData.Start, GoldData.Parameters());
 
         h.FeedTo(At(4, 22, 15));
 
-        Assert.True(core.DataGap);
-        Assert.Equal(1, h.Journal.Count("bar", "detail=M15\\sbars\\smissing\\sbetween\\s2026-03-04\\s20:45\\sand\\s2026-03-04\\s22:00"));
+        Assert.False(core.DataGap);
+        Assert.Equal(0, h.Journal.Count("bar", "event=gap"));
+        Assert.Equal(1, h.Journal.Count("bar", "bar event=no-bars-at-broker timeframe=M15 from=2026-03-04\\s20:45 to=2026-03-04\\s22:00"));
     }
 
     [Fact]
     [Trait("Req", "REC-016")]
+    [Trait("Req", "REC-022")]
     public void Live_GetSymbolThrowsAtTheBreak_CheckRunsWithoutSessionsAndTheFailureIsJournaled()
     {
         BotHarness h = Harness();
@@ -103,8 +108,10 @@ public class Rec016GoldSessionScenarios
         h.Port.SymbolFault = new InvalidOperationException("symbol data unavailable");
         h.FeedTo(At(4, 22, 15));
 
-        Assert.True(core.DataGap);
-        Assert.Equal(1, h.Journal.Count("bar", "detail=M15\\sbars\\smissing\\sbetween\\s2026-03-04\\s20:45\\sand\\s2026-03-04\\s22:00"));
+        // The model without sessions found the break; the broker's series then confirmed it (REC-022).
+        Assert.False(core.DataGap);
+        Assert.Equal(0, h.Journal.Count("bar", "event=gap"));
+        Assert.Equal(1, h.Journal.Count("bar", "bar event=no-bars-at-broker timeframe=M15 from=2026-03-04\\s20:45 to=2026-03-04\\s22:00"));
         Assert.True(h.Journal.Count("ops", "event=symbol-unavailable reason=InvalidOperationException:\\ssymbol\\sdata\\sunavailable") >= 1);
     }
 
@@ -142,6 +149,7 @@ public class Rec016GoldSessionScenarios
 
     [Fact]
     [Trait("Req", "REC-016")]
+    [Trait("Req", "REC-022")]
     public void Live_GetSymbolThrowsAnUnexpectedException_NoSessionsBarStillFedAndTheErrorJournaled()
     {
         // Owner answer of 2026-11-17 on #50: any failure of the session read means "no sessions" and never aborts the handler.
@@ -155,8 +163,11 @@ public class Rec016GoldSessionScenarios
         h.FeedTo(At(4, 22, 15));
 
         Assert.Equal(0, h.Port.SymbolFaultCalls);
-        Assert.True(core.DataGap);
-        Assert.Equal(1, h.Journal.Count("bar", "detail=M15\\sbars\\smissing\\sbetween\\s2026-03-04\\s20:45\\sand\\s2026-03-04\\s22:00"));
+
+        // The model without sessions found the break; the broker's series then confirmed it (REC-022).
+        Assert.False(core.DataGap);
+        Assert.Equal(0, h.Journal.Count("bar", "event=gap"));
+        Assert.Equal(1, h.Journal.Count("bar", "bar event=no-bars-at-broker timeframe=M15 from=2026-03-04\\s20:45 to=2026-03-04\\s22:00"));
         Assert.Equal(1, h.Journal.Count("error", "source=symbol-sessions error=NullReferenceException:\\sadapter\\sfailed"));
         Assert.Equal(0, h.Journal.Count("error", "source=OnBarClosed"));
     }

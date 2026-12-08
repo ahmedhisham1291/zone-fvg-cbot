@@ -81,6 +81,25 @@ zone is unknown, for example after a parameter change. It keeps its stop and
 target, counts in the risk totals and is closed on Friday (spec 8.3 step 6).
 Nothing to do unless you want it closed early.
 
+**Gold's daily break and other gaps between live bars** (spec 8.4, rows CL
+and CN; build of WP49, spec v0.25). Gold has no bars from 17:00 to 18:00 New
+York time. From this build, at the first bar after the break (23:15 UTC in
+US winter time, 22:15 UTC in summer time; later after an early close or a
+holiday) each gold instance writes one line
+`bar event=no-bars-at-broker timeframe=M15 from=<last bar before> to=<first bar after>`
+and stays Running: the broker's own bar list has no bar in between, so
+nothing was missed. There is no `DataGap` alert, no `StateChanged` and no
+recovery, and the Overnight and LevelBreak instances decide on that bar as
+usual (a `signal` line and, with a setup, an order). Nothing to do.
+A line `bar event=gap detail=... broker=<reason>` followed by a `StateChanged`
+to Blocked means the bot did miss bars that the broker has (`has-bars`), or
+could not compare (`unreadable`, `bar-not-found`, `earlier-bar-missing`): it
+blocks new entries until the next recovery, at most a minute later, as
+before. Several a day: send the log to the developer. A line
+`bar event=ignored ... reason=already\sprocessed same=yes|no|unknown` means the
+platform passed a bar twice; it is ignored. `same=no` (two different bars for
+one time) is to be reported to the developer.
+
 **Monthly loss limit** (spec 4.2, row BF; `MonthlyLossLimitPercent`, default
 2). Once the account's closed result for the calendar month (Prague time)
 reaches -2% of the initial capital (-2,000 USD at 100,000), the bot opens
