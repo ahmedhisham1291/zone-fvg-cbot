@@ -2810,10 +2810,13 @@ requirements:
       reads no history; after an accepted gap a missed bar that the broker
       has still blocks; a bot that accepted the gap live and a bot started
       after it send the same later broker requests, and in ZoneFvg mode
-      hold the same bias and zones; in LevelBreak mode with the five-hour exit (EXE-035)
-      the first closed M15 bar at or after the fifth hour is examined when
-      the bars before it do not exist at the broker, and is not examined
-      when they exist at the broker and did not reach the bot.
+      hold the same bias and zones; in LevelBreak mode with the five-hour exit
+      (EXE-035, unchanged as built): after a gap whose bars do not exist at
+      the broker the bot is Running and the stale check behaves as EXE-035
+      words it, and when the bars exist at the broker and did not reach the
+      bot it is Blocked; in neither case does this requirement change which
+      bar is examined (answer of the orchestrating session of 2026-12-08 on
+      WP49).
 
   - id: REC-023
     wp: WP49
