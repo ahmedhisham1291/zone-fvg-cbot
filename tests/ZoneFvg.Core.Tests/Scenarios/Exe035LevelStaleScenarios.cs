@@ -190,8 +190,12 @@ public class Exe035LevelStaleScenarios
 
     [Fact]
     [Trait("Req", "EXE-035")]
+    [Trait("Req", "REC-022")]
     public void Gap_TheBarsClosing0615And0630Missing_TheBarClosing0645ExaminesNothing()
     {
+        // The bars opening 06:00 and 06:15 do not exist at the broker. Entry 01:10 + 5 hours = 06:10. The bar closing
+        // 06:45 is processed live and the gap is accepted (REC-022), but its window (06:30, 06:45] does not hold 06:10:
+        // EXE-035 as built examines nothing (orchestrating session's answer of 2026-12-08, option (a)).
         BarSet all = Data.Bars();
         DateTime missingA = Data.Utc(2026, 3, 11, 6, 0);
         DateTime missingB = Data.Utc(2026, 3, 11, 6, 15);
@@ -204,7 +208,57 @@ public class Exe035LevelStaleScenarios
         Assert.Equal(position, Assert.Single(h.Broker.GetPositions()).Id);
         Assert.Equal(0, h.Count(BrokerCall.Close));
         Assert.Equal(0, StaleLines(h));
-        Assert.Contains(h.Journal.Lines("bar"), line => line.Contains("event=gap", StringComparison.Ordinal));
+        Assert.DoesNotContain(h.Journal.Lines("bar"), line => line.Contains("event=gap", StringComparison.Ordinal));
+        Assert.Equal(1, h.Journal.Count("bar", "bar event=no-bars-at-broker timeframe=M15 from=2026-03-11\\s05:45 to=2026-03-11\\s06:30"));
+        Assert.Equal(BotState.Running, h.Core.State);
+        Assert.False(h.Core.DataGap);
+    }
+
+    [Fact]
+    [Trait("Req", "EXE-035")]
+    [Trait("Req", "REC-022")]
+    public void Gap_TheBarsClosing0615And0630AtTheBrokerButNotDelivered_BlockedAndTheBarClosing0645ExaminesNothing()
+    {
+        // Twin of the test above with the old expectation: the broker has both bars and they never reach the bot.
+        (BotHarness h, long position) = Filled();
+        Quote(h, 2669.00, 2669.30);
+        h.FeedTo(Data.Utc(2026, 3, 11, 6, 0));
+        h.SkipTo(Data.Utc(2026, 3, 11, 6, 30));
+
+        h.FeedTo(Data.Utc(2026, 3, 11, 8, 0));
+
+        Assert.Equal(position, Assert.Single(h.Broker.GetPositions()).Id);
+        Assert.Equal(0, h.Count(BrokerCall.Close));
+        Assert.Equal(0, StaleLines(h));
+        Assert.Equal(BotState.Blocked, h.Core.State);
+        Assert.True(h.Core.DataGap);
+        string line = Assert.Single(h.Journal.Lines("bar"), l => l.Contains("event=gap", StringComparison.Ordinal));
+        Assert.EndsWith("event=gap detail=M15\\sbars\\smissing\\sbetween\\s2026-03-11\\s05:45\\sand\\s2026-03-11\\s06:30 broker=has-bars", line, StringComparison.Ordinal);
+        Assert.Equal(0, h.Journal.Count("bar", "event=no-bars-at-broker"));
+    }
+
+    [Fact]
+    [Trait("Req", "EXE-035")]
+    [Trait("Req", "REC-022")]
+    public void Gap_TheBarsClosing0545And0600Missing_TheBarClosing0615IsExaminedAfterTheAcceptedGap()
+    {
+        // The bars opening 05:30 and 05:45 do not exist at the broker. Entry 01:10 + 5 hours = 06:10. The bar opening
+        // 06:00 closes 06:15: the gap from 05:15 is accepted (REC-022), and its window (06:00, 06:15] holds 06:10, so the
+        // position is examined at that bar exactly as without a gap; the bid 2669.00 is below the entry 2669.85: closed.
+        BarSet all = Data.Bars();
+        DateTime missingA = Data.Utc(2026, 3, 11, 5, 30);
+        DateTime missingB = Data.Utc(2026, 3, 11, 5, 45);
+        var bars = new BarSet(all.D1, all.H4, all.M15.Where(bar => bar.OpenTimeUtc != missingA && bar.OpenTimeUtc != missingB).ToList());
+        (BotHarness h, long position) = Filled(bars: bars);
+        Quote(h, 2669.00, 2669.30);
+
+        h.FeedTo(Check);
+
+        Assert.Equal(1, h.Journal.Count("bar", "bar event=no-bars-at-broker timeframe=M15 from=2026-03-11\\s05:15 to=2026-03-11\\s06:00"));
+        Assert.Equal(BotState.Running, h.Core.State);
+        Assert.Empty(h.Broker.GetPositions());
+        Assert.Equal(Check, Assert.Single(h.Broker.Requests, request => request.Call == BrokerCall.Close && request.TargetId == position).AtUtc);
+        Assert.Equal(1, h.Journal.Count("action", "duty=level-stale id=" + position + " outcome=Closed side=Buy "));
     }
 
     // ------------------------------------------------------------------ replay and restart

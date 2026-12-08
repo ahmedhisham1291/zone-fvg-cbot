@@ -567,6 +567,19 @@ public sealed class BotHarness
         return Core;
     }
 
+    /// <summary>
+    /// Like <see cref="Start(DateTime, BotParameters?)"/>, but the core is started with the given
+    /// history port (REC-022: a history that counts or fails its reads).
+    /// </summary>
+    public BotCore Start(DateTime atUtc, BotParameters? parameters, IBarHistory history)
+    {
+        Broker.AdvanceTo(atUtc);
+        Core = NewCore(parameters);
+        Core.OnStart(history);
+        _fedUntil = atUtc;
+        return Core;
+    }
+
     /// <summary>Feeds every bar closing after the last fed time and at or before the given time to the cores (default: the current core).</summary>
     public void FeedTo(DateTime untilUtc, params BotCore[] cores)
     {
